@@ -33,7 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.watch.hstimetable.ui.components.GestureSubScreenContainer
-import com.watch.hstimetable.ui.theme.SubjectPalettes
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
+import com.watch.hstimetable.ui.theme.SubjectPalette
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimScrollbar
@@ -50,9 +51,12 @@ fun BackupManageScreen(
   @Suppress("DEPRECATION")
   val clipboard = LocalClipboardManager.current
   val scrollState = rememberScrollState()
-  val slate = SubjectPalettes.of("slate")
-  val primary = SubjectPalettes.of("coral")
-  val gold = SubjectPalettes.of("gold")
+  val theme = LocalWatchTheme.current
+  val slate = theme.paletteFor("slate")
+  val primary = theme.brandPaletteSpec
+  val gold = theme.paletteFor("gold")
+  val jade = theme.paletteFor("jade")
+  val amber = theme.paletteFor("amber")
 
   var jsonInput by remember { mutableStateOf("") }
   var confirmClear by remember { mutableStateOf(false) }
@@ -156,7 +160,7 @@ fun BackupManageScreen(
             }
             ActionBtn(
               text = "从上方文本框导入",
-              palette = SubjectPalettes.of("jade"),
+              palette = jade,
               modifier = Modifier.fillMaxWidth(),
               onClick = {
                 if (jsonInput.isNotBlank()) {
@@ -171,7 +175,7 @@ fun BackupManageScreen(
 
         ActionBtn(
           text = "恢复内置高中演示课表",
-          palette = SubjectPalettes.of("amber"),
+          palette = amber,
           modifier = Modifier.fillMaxWidth(),
           onClick = {
             onRestoreDemo()
@@ -206,16 +210,21 @@ fun BackupManageScreen(
 @Composable
 private fun ActionBtn(
   text: String,
-  palette: com.watch.hstimetable.ui.theme.SubjectPalette,
+  palette: SubjectPalette,
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
+  val theme = LocalWatchTheme.current
   val shape = RoundedCornerShape(10.dp)
   Box(
     modifier = modifier
       .clip(shape)
-      .background(palette.subtleCardFill())
-      .border(0.7.dp, palette.subtleBorderBrush(), shape)
+      .background(if (theme.isMonochrome) theme.pillBgBrush else palette.subtleCardFill())
+      .border(
+        0.7.dp,
+        if (theme.isMonochrome) theme.glassBorderBrush else palette.subtleBorderBrush(),
+        shape,
+      )
       .clickable(onClick = onClick)
       .padding(vertical = 7.dp, horizontal = 6.dp),
     contentAlignment = Alignment.Center,

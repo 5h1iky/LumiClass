@@ -16,16 +16,20 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,29 +39,42 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.watch.hstimetable.domain.LiveDashboardSnapshot
 import com.watch.hstimetable.domain.TimetableStatusEngine
 import com.watch.hstimetable.domain.WatchTimeUtils
+import com.watch.hstimetable.model.LayoutMode
+import com.watch.hstimetable.model.TimetableState
+import com.watch.hstimetable.ui.components.AnnounceDialogOverlay
 import com.watch.hstimetable.ui.components.WatchViewportContainer
 import com.watch.hstimetable.ui.pages.DailyTimelinePage
 import com.watch.hstimetable.ui.pages.NowDashboardPage
 import com.watch.hstimetable.ui.pages.SettingsHubPage
 import com.watch.hstimetable.ui.pages.WeeklyGridPage
+import com.watch.hstimetable.ui.phone.PhoneMainShell
+import com.watch.hstimetable.ui.screens.AboutAuthorScreen
 import com.watch.hstimetable.ui.screens.BackupManageScreen
 import com.watch.hstimetable.ui.screens.CourseEditorScreen
 import com.watch.hstimetable.ui.screens.ExamCountdownScreen
+import com.watch.hstimetable.ui.screens.OnboardingScreen
 import com.watch.hstimetable.ui.screens.PeriodScheduleScreen
 import com.watch.hstimetable.ui.screens.ScaleSettingsScreen
 import com.watch.hstimetable.ui.screens.SemesterSettingsScreen
 import com.watch.hstimetable.ui.screens.TempSwapScreen
+import com.watch.hstimetable.ui.screens.ThemeSettingsScreen
+import com.watch.hstimetable.ui.screens.UpdateCheckScreen
 import com.watch.hstimetable.ui.screens.VibrationReminderScreen
 import com.watch.hstimetable.ui.theme.AuroraWatchBackground
-import com.watch.hstimetable.ui.theme.SubjectPalettes
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.WatchColors
+import com.watch.hstimetable.ui.theme.WatchTimetableTheme
+import kotlin.math.min
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -70,168 +87,362 @@ fun MainWatchApp(vm: MainViewModel = viewModel()) {
   val nowMillis by vm.nowMillis.collectAsStateWithLifecycle()
   val backStack by vm.backStack.collectAsStateWithLifecycle()
   val toastMessage by vm.toastMessage.collectAsStateWithLifecycle()
+  val pendingAnnouncement by vm.pendingAnnouncement.collectAsStateWithLifecycle()
+  val currentAnnouncement by vm.currentAnnouncement.collectAsStateWithLifecycle()
+  val updateState by vm.updateState.collectAsStateWithLifecycle()
 
   val snapshot = remember(state, nowMillis) {
     TimetableStatusEngine.computeDashboard(state, nowMillis)
   }
 
-  WatchViewportContainer(
-    config = state.displayConfig,
-    onSelectPreset = vm::selectSimulatorPreset,
-  ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-      // 主界面四页横滑容器
-      val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
-      val scope = rememberCoroutineScope()
+  WatchTimetableTheme(templateId = state.displayConfig.themeTemplateId) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+      val hostDensity = LocalDensity.current
+      val hostWidthPx = with(hostDensity) { maxWidth.toPx() }
+      val hostHeightPx = with(hostDensity) { maxHeight.toPx() }
+      val hostShortPx = min(hostWidthPx, hostHeightPx)
+      val isPhysicalPhone = hostShortPx > 640f
 
-      AuroraWatchBackground(accentPaletteKey = snapshot.accentPaletteKey) {
-        Column(modifier = Modifier.fillMaxSize()) {
-          // 顶部导航胶囊 + 时间（长按 2.5 秒可防误触恢复 100% 缩放）
-          WatchTopHeaderBar(
-            currentPage = pagerState.currentPage,
-            clockTime = WatchTimeUtils.formatClockTime(snapshot.clock.hour, snapshot.clock.minute),
-            dayShort = WatchTimeUtils.dayOfWeekSingleChar(snapshot.clock.dayOfWeek),
-            accentPaletteKey = snapshot.accentPaletteKey,
-            onSelectPage = { page ->
-              scope.launch { pagerState.animateScrollToPage(page) }
-            },
-            onLongHoldResetScale = vm::resetDisplayScaleToDefault,
+      val usePhoneUi = when (state.displayConfig.layoutMode) {
+        LayoutMode.AUTO -> isPhysicalPhone
+        LayoutMode.PHONE -> true
+        LayoutMode.WATCH -> false
+      }
+
+      val phoneDensity = Density(
+        density = hostDensity.density * state.displayConfig.uiScale.coerceIn(0.80f, 1.25f),
+        fontScale = hostDensity.fontScale * state.displayConfig.fontScale.coerceIn(0.80f, 1.30f),
+      )
+
+      if (!state.onboardingCompleted) {
+        // 首次安装新手引导界面（自动适配手机大屏 / 手表 372×430，第 1 步缩放实时生效）
+        if (usePhoneUi) {
+          CompositionLocalProvider(LocalDensity provides phoneDensity) {
+            OnboardingScreen(
+              initialState = state,
+              isPhoneLayout = true,
+              onUpdateDisplayConfig = vm::updateDisplayConfig,
+              onPreviewTheme = vm::selectThemeTemplate,
+              onComplete = vm::completeOnboarding,
+              onSkip = vm::skipOnboarding,
+            )
+          }
+        } else {
+          WatchViewportContainer(
+            config = state.displayConfig,
+            onSelectPreset = vm::selectSimulatorPreset,
+            onReturnToPhoneUi = if (isPhysicalPhone) {
+              { vm.selectLayoutMode(LayoutMode.PHONE) }
+            } else null,
+          ) {
+            OnboardingScreen(
+              initialState = state,
+              isPhoneLayout = false,
+              onUpdateDisplayConfig = vm::updateDisplayConfig,
+              onPreviewTheme = vm::selectThemeTemplate,
+              onComplete = vm::completeOnboarding,
+              onSkip = vm::skipOnboarding,
+            )
+          }
+        }
+      } else if (usePhoneUi) {
+        // 手机原生大屏 UI（同步响应全局界面缩放与字号偏好）
+        Box(modifier = Modifier.fillMaxSize()) {
+          CompositionLocalProvider(LocalDensity provides phoneDensity) {
+            PhoneMainShell(
+              state = state,
+              snapshot = snapshot,
+              versionName = vm.currentVersionName,
+              hasAnnouncement = currentAnnouncement != null,
+              onOpenRoute = vm::openSubScreen,
+              onSelectTheme = vm::selectThemeTemplate,
+              onSelectLayoutMode = vm::selectLayoutMode,
+              onToggleAutoSync = vm::setAutoSyncSubjectMeta,
+              onReopenOnboarding = vm::reopenOnboarding,
+            )
+          }
+
+          // 手机端二级页面（以舒适的大屏逻辑密度渲染共用子页）
+          val phoneSubDensity = Density(
+            density = (hostShortPx / 260f).coerceAtLeast(hostDensity.density) *
+              state.displayConfig.uiScale.coerceIn(0.85f, 1.15f),
+            fontScale = hostDensity.fontScale * state.displayConfig.fontScale.coerceIn(0.85f, 1.25f),
           )
+          val topRoute = backStack.lastOrNull()
+          if (topRoute != null) {
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .background(LocalWatchTheme.current.bgTop)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+            ) {
+              CompositionLocalProvider(LocalDensity provides phoneSubDensity) {
+                SubScreenOverlayHost(
+                  topRoute = topRoute,
+                  state = state,
+                  snapshot = snapshot,
+                  currentAnnouncement = currentAnnouncement,
+                  updateState = updateState,
+                  vm = vm,
+                )
+              }
+            }
+          }
 
-          HorizontalPager(
-            state = pagerState,
-            modifier = Modifier
-              .weight(1f)
-              .fillMaxWidth(),
-          ) { page ->
-            when (page) {
-              0 -> NowDashboardPage(
-                snapshot = snapshot,
-                onOpenEditor = { dow, pid -> vm.openSubScreen(SubScreenRoute.CourseEditor(dow, pid)) },
-                onJumpToDaily = { scope.launch { pagerState.animateScrollToPage(1) } },
-                onOpenExamSettings = { vm.openSubScreen(SubScreenRoute.ExamCountdown) },
-                onOpenTempSwap = { vm.openSubScreen(SubScreenRoute.TempSwap) },
-              )
-              1 -> DailyTimelinePage(
-                state = state,
-                snapshot = snapshot,
-                onEditCell = { dow, pid -> vm.openSubScreen(SubScreenRoute.CourseEditor(dow, pid)) },
-              )
-              2 -> WeeklyGridPage(
-                state = state,
-                snapshot = snapshot,
-                onEditCell = { dow, pid -> vm.openSubScreen(SubScreenRoute.CourseEditor(dow, pid)) },
-              )
-              else -> SettingsHubPage(
-                state = state,
-                snapshot = snapshot,
-                onNavigate = vm::openSubScreen,
+          // 手机端自绘未读公告弹窗（单实例，点击即记已读）
+          val activeAnnounce = pendingAnnouncement
+          if (activeAnnounce != null && topRoute == null) {
+            CompositionLocalProvider(LocalDensity provides phoneDensity) {
+              AnnounceDialogOverlay(
+                announcement = activeAnnounce,
+                isPhone = true,
+                onDismiss = vm::dismissPendingAnnouncement,
+                onShowToast = vm::showToast,
               )
             }
           }
-        }
-      }
 
-      // 二级子页面栈（支持 ‹ 返回 按钮与右滑手势退出）
-      val topRoute = backStack.lastOrNull()
-      AnimatedContent(
-        targetState = topRoute,
-        transitionSpec = {
-          if (targetState != null) {
-            (slideInHorizontally(tween(180)) { it / 2 } + fadeIn(tween(160))) togetherWith
-              fadeOut(tween(120))
-          } else {
-            fadeIn(tween(140)) togetherWith
-              (slideOutHorizontally(tween(160)) { it / 2 } + fadeOut(tween(140)))
-          }
-        },
-        label = "subScreenStack",
-      ) { route ->
-        when (route) {
-          null -> Unit
-          is SubScreenRoute.ScaleSettings -> ScaleSettingsScreen(
-            config = state.displayConfig,
-            onUpdateConfig = vm::updateDisplayConfig,
-            onResetDefault = vm::resetDisplayScaleToDefault,
-            onBack = vm::popSubScreen,
-          )
-          is SubScreenRoute.CourseEditor -> CourseEditorScreen(
-            state = state,
-            dayOfWeek = route.dayOfWeek,
-            periodId = route.periodId,
-            onSaveCell = { cell -> vm.setCourseCell(route.dayOfWeek, route.periodId, cell) },
-            onAddSubject = vm::addCustomSubject,
-            onBack = vm::popSubScreen,
-          )
-          is SubScreenRoute.TempSwap -> TempSwapScreen(
-            snapshot = snapshot,
-            onSelectDay = vm::setTempSwap,
-            onBack = vm::popSubScreen,
-          )
-          is SubScreenRoute.PeriodSchedule -> PeriodScheduleScreen(
-            state = state,
-            onUpdatePeriod = vm::updatePeriod,
-            onAddPeriod = vm::addPeriod,
-            onRemovePeriod = vm::removePeriod,
-            onApplyPreset = vm::applyPeriodPreset,
-            onBack = vm::popSubScreen,
-          )
-          is SubScreenRoute.SemesterSettings -> SemesterSettingsScreen(
-            weekDaysCount = state.weekDaysCount,
-            snapshot = snapshot,
-            onSetWeekNumber = vm::setCurrentWeekNumber,
-            onSetWeekDaysCount = vm::setWeekDaysCount,
-            onBack = vm::popSubScreen,
-          )
-          is SubScreenRoute.ExamCountdown -> ExamCountdownScreen(
-            config = state.examConfig,
-            todayEpochDay = snapshot.clock.epochDay,
-            onUpdate = vm::updateExamConfig,
-            onBack = vm::popSubScreen,
-          )
-          is SubScreenRoute.VibrationReminder -> VibrationReminderScreen(
-            config = state.reminderConfig,
-            onUpdate = vm::updateReminderConfig,
-            onTestVibration = vm::testVibration,
-            onBack = vm::popSubScreen,
-          )
-          is SubScreenRoute.BackupManage -> BackupManageScreen(
-            onExportJson = vm::exportJson,
-            onImportJson = vm::importJson,
-            onRestoreDemo = vm::restoreDemoSchedule,
-            onClearAll = vm::clearAllSchedule,
-            onShowToast = vm::showToast,
-            onBack = vm::popSubScreen,
+          ToastOverlayBanner(
+            toastMessage = toastMessage,
+            isPhone = true,
+            modifier = Modifier
+              .align(Alignment.BottomCenter)
+              .navigationBarsPadding()
+              .padding(bottom = 84.dp),
           )
         }
-      }
-
-      // 悬浮玻璃提示条
-      AnimatedVisibility(
-        visible = toastMessage != null,
-        enter = fadeIn(tween(150)),
-        exit = fadeOut(tween(150)),
-        modifier = Modifier
-          .align(Alignment.BottomCenter)
-          .padding(bottom = 8.dp, start = 10.dp, end = 10.dp),
-      ) {
-        Box(
-          modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-              Brush.horizontalGradient(listOf(Color(0xEE262029), Color(0xEE19151D))),
-            )
-            .border(0.8.dp, Color(0x45FFF0E0), RoundedCornerShape(12.dp))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+      } else {
+        // 手表原生界面 / 手机端 372×430 手表仿真预览框
+        WatchViewportContainer(
+          config = state.displayConfig,
+          onSelectPreset = vm::selectSimulatorPreset,
+          onReturnToPhoneUi = if (isPhysicalPhone) {
+            { vm.selectLayoutMode(LayoutMode.PHONE) }
+          } else null,
         ) {
-          Text(
-            text = toastMessage.orEmpty(),
-            color = Color.White,
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.SemiBold,
-          )
+          Box(modifier = Modifier.fillMaxSize()) {
+            val pagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
+            val scope = rememberCoroutineScope()
+
+            AuroraWatchBackground(accentPaletteKey = snapshot.accentPaletteKey) {
+              Column(modifier = Modifier.fillMaxSize()) {
+                WatchTopHeaderBar(
+                  currentPage = pagerState.currentPage,
+                  clockTime = WatchTimeUtils.formatClockTime(snapshot.clock.hour, snapshot.clock.minute),
+                  dayShort = WatchTimeUtils.dayOfWeekSingleChar(snapshot.clock.dayOfWeek),
+                  accentPaletteKey = snapshot.accentPaletteKey,
+                  onSelectPage = { page ->
+                    scope.launch { pagerState.animateScrollToPage(page) }
+                  },
+                  onLongHoldResetScale = vm::resetDisplayScaleToDefault,
+                )
+
+                HorizontalPager(
+                  state = pagerState,
+                  modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                ) { page ->
+                  when (page) {
+                    0 -> NowDashboardPage(
+                      snapshot = snapshot,
+                      onOpenEditor = { dow, pid -> vm.openSubScreen(SubScreenRoute.CourseEditor(dow, pid)) },
+                      onJumpToDaily = { scope.launch { pagerState.animateScrollToPage(1) } },
+                      onOpenExamSettings = { vm.openSubScreen(SubScreenRoute.ExamCountdown) },
+                      onOpenTempSwap = { vm.openSubScreen(SubScreenRoute.TempSwap) },
+                    )
+                    1 -> DailyTimelinePage(
+                      state = state,
+                      snapshot = snapshot,
+                      onEditCell = { dow, pid -> vm.openSubScreen(SubScreenRoute.CourseEditor(dow, pid)) },
+                    )
+                    2 -> WeeklyGridPage(
+                      state = state,
+                      snapshot = snapshot,
+                      onEditCell = { dow, pid -> vm.openSubScreen(SubScreenRoute.CourseEditor(dow, pid)) },
+                    )
+                    else -> SettingsHubPage(
+                      state = state,
+                      snapshot = snapshot,
+                      versionName = vm.currentVersionName,
+                      hasAnnouncement = currentAnnouncement != null,
+                      onToggleAutoSync = vm::setAutoSyncSubjectMeta,
+                      onNavigate = vm::openSubScreen,
+                      onReopenOnboarding = vm::reopenOnboarding,
+                    )
+                  }
+                }
+              }
+            }
+
+            SubScreenOverlayHost(
+              topRoute = backStack.lastOrNull(),
+              state = state,
+              snapshot = snapshot,
+              currentAnnouncement = currentAnnouncement,
+              updateState = updateState,
+              vm = vm,
+            )
+
+            // 手表端自绘未读公告弹窗（单实例，点击即记已读）
+            val activeWatchAnnounce = pendingAnnouncement
+            if (activeWatchAnnounce != null && backStack.isEmpty()) {
+              AnnounceDialogOverlay(
+                announcement = activeWatchAnnounce,
+                isPhone = false,
+                onDismiss = vm::dismissPendingAnnouncement,
+                onShowToast = vm::showToast,
+              )
+            }
+
+            ToastOverlayBanner(
+              toastMessage = toastMessage,
+              isPhone = false,
+              modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp, start = 10.dp, end = 10.dp),
+            )
+          }
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun SubScreenOverlayHost(
+  topRoute: SubScreenRoute?,
+  state: TimetableState,
+  snapshot: LiveDashboardSnapshot,
+  currentAnnouncement: com.watch.hstimetable.net.AnnounceService.Announcement?,
+  updateState: UpdateCheckUiState,
+  vm: MainViewModel,
+) {
+  AnimatedContent(
+    targetState = topRoute,
+    transitionSpec = {
+      if (targetState != null) {
+        (slideInHorizontally(tween(180)) { it / 2 } + fadeIn(tween(160))) togetherWith
+          fadeOut(tween(120))
+      } else {
+        fadeIn(tween(140)) togetherWith
+          (slideOutHorizontally(tween(160)) { it / 2 } + fadeOut(tween(140)))
+      }
+    },
+    label = "subScreenStack",
+  ) { route ->
+    when (route) {
+      null -> Unit
+      is SubScreenRoute.ThemeSettings -> ThemeSettingsScreen(
+        config = state.displayConfig,
+        onSelectTheme = vm::selectThemeTemplate,
+        onSelectLayoutMode = vm::selectLayoutMode,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.ScaleSettings -> ScaleSettingsScreen(
+        config = state.displayConfig,
+        onUpdateConfig = vm::updateDisplayConfig,
+        onResetDefault = vm::resetDisplayScaleToDefault,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.CourseEditor -> CourseEditorScreen(
+        state = state,
+        dayOfWeek = route.dayOfWeek,
+        periodId = route.periodId,
+        onSaveCell = { cell -> vm.setCourseCell(route.dayOfWeek, route.periodId, cell) },
+        onAddSubject = vm::addCustomSubject,
+        onToggleAutoSyncSubjectMeta = vm::setAutoSyncSubjectMeta,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.TempSwap -> TempSwapScreen(
+        snapshot = snapshot,
+        onSelectDay = vm::setTempSwap,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.PeriodSchedule -> PeriodScheduleScreen(
+        state = state,
+        onUpdatePeriod = vm::updatePeriod,
+        onAddPeriod = vm::addPeriod,
+        onRemovePeriod = vm::removePeriod,
+        onApplyPreset = vm::applyPeriodPreset,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.SemesterSettings -> SemesterSettingsScreen(
+        weekDaysCount = state.weekDaysCount,
+        enableOddEvenWeek = state.enableOddEvenWeek,
+        snapshot = snapshot,
+        onSetWeekNumber = vm::setCurrentWeekNumber,
+        onSetWeekDaysCount = vm::setWeekDaysCount,
+        onSetEnableOddEven = vm::setEnableOddEvenWeek,
+        onApplyGradePreset = vm::applyGradeQuickPreset,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.ExamCountdown -> ExamCountdownScreen(
+        config = state.examConfig,
+        todayEpochDay = snapshot.clock.epochDay,
+        onUpdate = vm::updateExamConfig,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.VibrationReminder -> VibrationReminderScreen(
+        config = state.reminderConfig,
+        onUpdate = vm::updateReminderConfig,
+        onTestVibration = vm::testVibration,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.BackupManage -> BackupManageScreen(
+        onExportJson = vm::exportJson,
+        onImportJson = vm::importJson,
+        onRestoreDemo = vm::restoreDemoSchedule,
+        onClearAll = vm::clearAllSchedule,
+        onShowToast = vm::showToast,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.UpdateCheck -> UpdateCheckScreen(
+        currentVersion = vm.currentVersionName,
+        announcement = currentAnnouncement,
+        updateState = updateState,
+        onCheckNow = vm::checkUpdatesAndAnnouncement,
+        onShowToast = vm::showToast,
+        onBack = vm::popSubScreen,
+      )
+      is SubScreenRoute.AboutAuthor -> AboutAuthorScreen(
+        versionName = vm.currentVersionName,
+        onShowToast = vm::showToast,
+        onBack = vm::popSubScreen,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ToastOverlayBanner(
+  toastMessage: String?,
+  isPhone: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  val theme = LocalWatchTheme.current
+  AnimatedVisibility(
+    visible = toastMessage != null,
+    enter = fadeIn(tween(150)),
+    exit = fadeOut(tween(150)),
+    modifier = modifier,
+  ) {
+    Box(
+      modifier = Modifier
+        .clip(RoundedCornerShape(if (isPhone) 16.dp else 12.dp))
+        .background(
+          Brush.horizontalGradient(listOf(theme.pillTop.copy(alpha = 0.95f), theme.pillBottom.copy(alpha = 0.95f))),
+        )
+        .border(0.8.dp, theme.cardBorderHigh, RoundedCornerShape(if (isPhone) 16.dp else 12.dp))
+        .padding(horizontal = if (isPhone) 16.dp else 10.dp, vertical = if (isPhone) 9.dp else 5.dp),
+    ) {
+      Text(
+        text = toastMessage.orEmpty(),
+        color = theme.textPrimary,
+        fontSize = if (isPhone) 13.sp else 9.5.sp,
+        fontWeight = FontWeight.SemiBold,
+      )
     }
   }
 }
@@ -245,7 +456,8 @@ private fun WatchTopHeaderBar(
   onSelectPage: (Int) -> Unit,
   onLongHoldResetScale: () -> Unit,
 ) {
-  val accent = SubjectPalettes.of(accentPaletteKey)
+  val theme = LocalWatchTheme.current
+  val accent = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor(accentPaletteKey)
 
   Row(
     modifier = Modifier
@@ -271,14 +483,13 @@ private fun WatchTopHeaderBar(
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
-    // 四页紧凑可点击胶囊条
     Row(
       horizontalArrangement = Arrangement.spacedBy(2.dp),
       verticalAlignment = Alignment.CenterVertically,
       modifier = Modifier
         .clip(RoundedCornerShape(10.dp))
-        .background(Color(0xFF17151C))
-        .border(0.6.dp, Color(0x22FFF6EC), RoundedCornerShape(10.dp))
+        .background(theme.navBarBg)
+        .border(0.6.dp, theme.cardBorderHigh, RoundedCornerShape(10.dp))
         .padding(2.dp),
     ) {
       MAIN_TAB_TITLES.forEachIndexed { idx, label ->
@@ -288,13 +499,13 @@ private fun WatchTopHeaderBar(
           modifier = Modifier
             .clip(tabShape)
             .background(
-              if (selected) accent.horizontalBrush(0.95f) else Brush.horizontalGradient(
+              if (selected) accent.horizontalBrush(0.96f) else Brush.horizontalGradient(
                 listOf(Color.Transparent, Color.Transparent),
               ),
             )
             .then(
               if (selected) {
-                Modifier.border(0.6.dp, Color(0x48FFF4E6), tabShape)
+                Modifier.border(0.6.dp, Color.White.copy(alpha = 0.42f), tabShape)
               } else Modifier,
             )
             .clickable { onSelectPage(idx) }
@@ -302,7 +513,7 @@ private fun WatchTopHeaderBar(
         ) {
           Text(
             text = label,
-            color = if (selected) Color.White else WatchColors.TextSecondary,
+            color = if (selected) theme.onBrandFill else WatchColors.TextSecondary,
             fontSize = 8.5.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1,

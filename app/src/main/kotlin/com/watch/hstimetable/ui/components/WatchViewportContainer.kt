@@ -34,7 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.watch.hstimetable.model.DisplayScaleConfig
 import com.watch.hstimetable.model.SimulatorPreset
-import com.watch.hstimetable.ui.theme.SubjectPalettes
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.WatchColors
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -45,12 +45,15 @@ private const val DESIGN_BASE_WIDTH_DP = 224f
 fun WatchViewportContainer(
   config: DisplayScaleConfig,
   onSelectPreset: (SimulatorPreset) -> Unit,
+  onReturnToPhoneUi: (() -> Unit)? = null,
   content: @Composable () -> Unit,
 ) {
+  val theme = LocalWatchTheme.current
+
   BoxWithConstraints(
     modifier = Modifier
       .fillMaxSize()
-      .background(Color(0xFF060608)),
+      .background(theme.outerBackdrop),
   ) {
     val hostDensity = LocalDensity.current
     val hostWidthPx = with(hostDensity) { maxWidth.toPx() }
@@ -95,7 +98,7 @@ fun WatchViewportContainer(
       val targetW = effectivePreset.widthPx.toFloat().coerceAtLeast(320f)
       val targetH = effectivePreset.heightPx.toFloat().coerceAtLeast(320f)
       val maxAvailW = hostWidthPx * 0.84f
-      val maxAvailH = hostHeightPx * 0.68f
+      val maxAvailH = hostHeightPx * 0.66f
       val fitScale = min(maxAvailW / targetW, maxAvailH / targetH).coerceIn(0.8f, 2.5f)
       val boxWidthPx = targetW * fitScale
       val boxHeightPx = targetH * fitScale
@@ -112,7 +115,7 @@ fun WatchViewportContainer(
       val bezelShape = if (roundVisual) CircleShape else RoundedCornerShape(36.dp)
       val safePad = config.safePaddingDp.coerceIn(0, 20).dp
       val extraRoundPad = if (roundVisual) 10.dp else 0.dp
-      val brand = SubjectPalettes.brandDefault
+      val brand = theme.brandPaletteSpec
 
       Column(
         modifier = Modifier
@@ -123,35 +126,57 @@ fun WatchViewportContainer(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween,
       ) {
-        // 顶部仿真提示条（暖珍珠白与暖灰，无冷蓝）
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(
-            text = "手表实机预览 · ${effectivePreset.displayName}",
-            color = WatchColors.TextPrimary.copy(alpha = 0.90f),
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-          )
-          Text(
-            text = "缩放 ${(config.uiScale * 100).roundToInt()}% · 字号 ${(config.fontScale * 100).roundToInt()}% · 安全边距 ${config.safePaddingDp}dp",
-            color = WatchColors.TextSecondary,
-            fontSize = 11.sp,
-          )
+        // 顶部预览条 + 一键返回手机大屏版按钮
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "手表预览 · ${effectivePreset.displayName}",
+              color = theme.textPrimary.copy(alpha = 0.92f),
+              fontSize = 13.sp,
+              fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+              text = "${theme.name} · 缩放 ${(config.uiScale * 100).roundToInt()}% · 边距 ${config.safePaddingDp}dp",
+              color = theme.textSecondary,
+              fontSize = 11.sp,
+            )
+          }
+          if (onReturnToPhoneUi != null) {
+            val btnShape = RoundedCornerShape(12.dp)
+            Box(
+              modifier = Modifier
+                .clip(btnShape)
+                .background(theme.pillBgBrush)
+                .border(0.8.dp, theme.cardBorderHigh, btnShape)
+                .clickable(onClick = onReturnToPhoneUi)
+                .padding(horizontal = 11.dp, vertical = 7.dp),
+            ) {
+              Text(
+                text = "返回手机版",
+                color = theme.textPrimary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+          }
         }
 
-        // 暖钛金拉丝表壳框
+        // 金属表壳框
         Box(
           modifier = Modifier
             .shadow(26.dp, bezelShape)
             .clip(bezelShape)
             .background(
-              Brush.linearGradient(
-                colors = listOf(Color(0xFF332E2D), Color(0xFF171518), Color(0xFF282325)),
-              ),
+              Brush.linearGradient(listOf(theme.bezelTop, theme.bezelMid, theme.bezelBottom)),
             )
             .border(
               width = 1.5.dp,
               brush = Brush.linearGradient(
-                colors = listOf(Color(0x45FFF1E0), Color(0x12FFFFFF), Color(0x2EF2B888)),
+                listOf(theme.bezelBorderHigh, Color(0x10FFFFFF), theme.bezelBorderLow),
               ),
               shape = bezelShape,
             )
@@ -162,8 +187,8 @@ fun WatchViewportContainer(
             modifier = Modifier
               .size(width = boxWidthDp, height = boxHeightDp)
               .clip(watchShape)
-              .background(WatchColors.ObsidianTop)
-              .border(0.8.dp, Color(0x28FFF6EC), watchShape),
+              .background(theme.bgTop)
+              .border(0.8.dp, theme.cardBorderHigh, watchShape),
           ) {
             CompositionLocalProvider(LocalDensity provides scaledDensity) {
               Box(
@@ -182,7 +207,7 @@ fun WatchViewportContainer(
           }
         }
 
-        // 底部仿真表盘切换条（落霞多色流光选中态）
+        // 底部仿真尺寸切换条
         Row(
           modifier = Modifier
             .fillMaxWidth()
@@ -201,12 +226,10 @@ fun WatchViewportContainer(
             Box(
               modifier = Modifier
                 .clip(shape)
-                .background(
-                  if (selected) brand.horizontalBrush(0.95f) else WatchColors.PillBgBrush,
-                )
+                .background(if (selected) brand.horizontalBrush(0.95f) else WatchColors.PillBgBrush)
                 .border(
                   width = 0.85.dp,
-                  color = if (selected) Color(0x55FFF0E0) else Color.White.copy(alpha = 0.12f),
+                  color = if (selected) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.14f),
                   shape = shape,
                 )
                 .clickable { onSelectPreset(preset) }
@@ -214,7 +237,7 @@ fun WatchViewportContainer(
             ) {
               Text(
                 text = preset.shortLabel,
-                color = if (selected) Color.White else WatchColors.TextSecondary,
+                color = if (selected) theme.onBrandFill else WatchColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
               )

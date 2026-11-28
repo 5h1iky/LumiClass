@@ -11,6 +11,13 @@ enum class DaySection(val displayName: String) {
 }
 
 @Serializable
+enum class LayoutMode(val displayName: String, val shortLabel: String) {
+  AUTO("自动识别设备", "自动"),
+  PHONE("手机大屏版", "手机版"),
+  WATCH("手表模式 / 预览", "手表版"),
+}
+
+@Serializable
 enum class SimulatorPreset(
   val displayName: String,
   val shortLabel: String,
@@ -32,7 +39,9 @@ data class DisplayScaleConfig(
   val fontScale: Float = 1.0f,
   val safePaddingDp: Int = 6,
   val isRoundWatch: Boolean = false,
-  val simulatorPreset: SimulatorPreset = SimulatorPreset.AUTO,
+  val simulatorPreset: SimulatorPreset = SimulatorPreset.WATCH_372x430,
+  val themeTemplateId: String = "aurora",
+  val layoutMode: LayoutMode = LayoutMode.AUTO,
 )
 
 @Serializable
@@ -83,12 +92,15 @@ data class ReminderConfig(
 
 @Serializable
 data class TimetableState(
-  val schemaVersion: Int = 1,
+  val schemaVersion: Int = 2,
   val subjects: List<SubjectItem> = emptyList(),
   val periods: List<PeriodSlot> = emptyList(),
   // Key 1: dayOfWeek (1 = Mon .. 7 = Sun), Key 2: periodId
   val schedule: Map<Int, Map<Int, CourseCell>> = emptyMap(),
-  val weekDaysCount: Int = 6,
+  val weekDaysCount: Int = 5,
+  val enableOddEvenWeek: Boolean = false,
+  val autoSyncSubjectMeta: Boolean = true,
+  val onboardingCompleted: Boolean = true,
   val semesterStartEpochDay: Long = 0L,
   val tempOverrideEpochDay: Long? = null,
   val tempOverrideTargetDayOfWeek: Int? = null,
@@ -101,10 +113,77 @@ data class TimetableState(
 
   fun activeSubjectIdFor(cell: CourseCell?, isEvenWeek: Boolean): String? {
     if (cell == null) return null
-    return if (cell.splitOddEven && isEvenWeek && !cell.evenWeekSubjectId.isNullOrBlank()) {
+    return if (enableOddEvenWeek && cell.splitOddEven && isEvenWeek && !cell.evenWeekSubjectId.isNullOrBlank()) {
       cell.evenWeekSubjectId
     } else {
       cell.primarySubjectId
     }
+  }
+
+  /**
+   * 保存单个课格；开启 [autoSyncSubjectMeta] 时自动将当前填写的教室与任课老师
+   * 同步到全周所有相同主科目的课格及学科默认值，但保留每节课各自的课堂备忘（noteTag）。
+   */
+  fun applyCourseCellEdit(
+    dayOfWeek: Int,
+    periodId: Int,
+    cell: CourseCell?,
+    syncSameSubject: Boolean = autoSyncSubjectMeta,
+  ): TimetableState {
+    val prevCell = schedule[dayOfWeek]?.get(periodId)
+    val nextSchedule = schedule.mapValues { (_, dayMap) -> dayMap.toMutableMap() }.toMutableMap()
+    val targetDay = nextSchedule[dayOfWeek] ?: mutableMapOf()
+    if (cell == null) {
+      targetDay.remove(periodId)
+      if (targetDay.isEmpty()) nextSchedule.remove(dayOfWeek) else nextSchedule[dayOfWeek] = targetDay
+      return copy(schedule = nextSchedule)
+    }
+
+    targetDay[periodId] = cell
+    nextSchedule[dayOfWeek] = targetDay
+
+    if (!syncSameSubject) {
+      return copy(schedule = nextSchedule)
+    }
+
+    val targetSubId = cell.primarySubjectId
+    val existingSubject = subjectById(targetSubId)
+    val syncRoom = cell.room.isNotBlank() ||
+      (prevCell != null && prevCell.primarySubjectId == targetSubId && prevCell.room.isNotBlank())
+    val syncTeacher = cell.teacher.isNotBlank() ||
+      (prevCell != null && prevCell.primarySubjectId == targetSubId && prevCell.teacher.isNotBlank())
+
+    if (!syncRoom && !syncTeacher) {
+      return copy(schedule = nextSchedule)
+    }
+
+    val nextSubjects = if (existingSubject != null) {
+      subjects.map { sub ->
+        if (sub.id == targetSubId) {
+          sub.copy(
+            defaultRoom = if (syncRoom) cell.room else sub.defaultRoom,
+            defaultTeacher = if (syncTeacher) cell.teacher else sub.defaultTeacher,
+          )
+        } else sub
+      }
+    } else subjects
+
+    nextSchedule.forEach { (dow, dayMap) ->
+      dayMap.keys.toList().forEach { pid ->
+        if (dow == dayOfWeek && pid == periodId) return@forEach
+        val other = dayMap[pid] ?: return@forEach
+        if (other.primarySubjectId == targetSubId) {
+          dayMap[pid] = other.copy(
+            room = if (syncRoom) cell.room else other.room,
+            teacher = if (syncTeacher) cell.teacher else other.teacher,
+          )
+        }
+      }
+    }
+
+    return copy(
+      subjects = nextSubjects,
+      schedule = nextSchedule,
+    )
   }
 }

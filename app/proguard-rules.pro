@@ -17,3 +17,12 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep class com.watch.hstimetable.model.** { *; }
+
+-keep,includedescriptorclasses class com.watch.hstimetable.net.**$$serializer { *; }
+-keepclassmembers class com.watch.hstimetable.net.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.watch.hstimetable.net.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.watch.hstimetable.net.** { *; }

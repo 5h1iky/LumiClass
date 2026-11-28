@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.watch.hstimetable.model.ReminderConfig
 import com.watch.hstimetable.ui.components.GestureSubScreenContainer
-import com.watch.hstimetable.ui.theme.SubjectPalettes
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimScrollbar
@@ -38,7 +38,8 @@ fun VibrationReminderScreen(
   onBack: () -> Unit,
 ) {
   val scrollState = rememberScrollState()
-  val sage = SubjectPalettes.of("sage")
+  val theme = LocalWatchTheme.current
+  val sage = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor("sage")
 
   GestureSubScreenContainer(
     title = "静音轻震提醒",
@@ -118,7 +119,7 @@ fun VibrationReminderScreen(
                 ) {
                   Text(
                     text = "${min}分",
-                    color = if (sel) Color.White else WatchColors.TextSecondary,
+                    color = if (sel) theme.onBrandFill else WatchColors.TextSecondary,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.Bold,
                   )
@@ -169,7 +170,7 @@ fun VibrationReminderScreen(
         ) {
           Text(
             text = "立即测试轻震手感",
-            color = Color.White,
+            color = theme.onBrandFill,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
           )

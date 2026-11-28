@@ -125,12 +125,8 @@ fun GestureSubScreenContainer(
             .widthIn(min = 50.dp)
             .height(27.dp)
             .clip(backShape)
-            .background(
-              Brush.horizontalGradient(
-                listOf(Color(0xFF2B2730), Color(0xFF1C1921)),
-              ),
-            )
-            .border(0.8.dp, Color(0x36FFF3E8), backShape)
+            .background(WatchColors.PillBgBrush)
+            .border(0.8.dp, WatchColors.GlassBorderHigh, backShape)
             .clickable(onClick = onBack)
             .padding(horizontal = 8.dp),
           contentAlignment = Alignment.Center,

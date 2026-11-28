@@ -26,6 +26,7 @@ object TimetableJsonCodec {
         uiScale = parsed.displayConfig.uiScale.coerceIn(0.70f, 1.40f),
         fontScale = parsed.displayConfig.fontScale.coerceIn(0.80f, 1.30f),
         safePaddingDp = parsed.displayConfig.safePaddingDp.coerceIn(0, 20),
+        themeTemplateId = parsed.displayConfig.themeTemplateId.ifBlank { "aurora" },
       ),
       reminderConfig = parsed.reminderConfig.copy(
         leadMinutes = parsed.reminderConfig.leadMinutes.coerceIn(1, 10),
@@ -41,15 +42,14 @@ class TimetableRepository(private val context: Context) {
   fun load(): TimetableState {
     val file = stateFile
     if (!file.exists()) {
-      val initial = DefaultHighSchoolPresets.createDefaultState()
-      save(initial)
-      return initial
+      // 全新安装直接返回未完成引导的初始状态，弹出新手配置引导
+      return DefaultHighSchoolPresets.createFirstLaunchState()
     }
     return runCatching {
       val content = file.readText(Charsets.UTF_8)
       TimetableJsonCodec.decode(content).getOrThrow()
     }.getOrElse {
-      DefaultHighSchoolPresets.createDefaultState()
+      DefaultHighSchoolPresets.createFirstLaunchState()
     }
   }
 

@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.watch.hstimetable.domain.LiveDashboardSnapshot
 import com.watch.hstimetable.domain.WatchTimeUtils
 import com.watch.hstimetable.ui.components.GestureSubScreenContainer
-import com.watch.hstimetable.ui.theme.SubjectPalettes
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimScrollbar
@@ -37,7 +37,9 @@ fun TempSwapScreen(
   onBack: () -> Unit,
 ) {
   val scrollState = rememberScrollState()
-  val amber = SubjectPalettes.of("amber")
+  val theme = LocalWatchTheme.current
+  val amber = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor("amber")
+  val normalAccent = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor("jade")
 
   GestureSubScreenContainer(
     title = "临时调休换课",
@@ -88,7 +90,7 @@ fun TempSwapScreen(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(
-              if (normalSelected) SubjectPalettes.of("jade").horizontalBrush(0.85f) else WatchColors.PillBgBrush,
+              if (normalSelected) normalAccent.horizontalBrush(0.95f) else WatchColors.PillBgBrush,
             )
             .border(0.7.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
             .clickable {
@@ -100,7 +102,7 @@ fun TempSwapScreen(
         ) {
           Text(
             text = "恢复正常（今天是${WatchTimeUtils.dayOfWeekShort(snapshot.originalDayOfWeek)}）",
-            color = Color.White,
+            color = if (normalSelected) theme.onBrandFill else WatchColors.TextPrimary,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
           )
@@ -136,7 +138,7 @@ fun TempSwapScreen(
               ) {
                 Text(
                   text = "按${WatchTimeUtils.dayOfWeekShort(dow)}上",
-                  color = if (selected) Color.White else WatchColors.TextPrimary,
+                  color = if (selected) theme.onBrandFill else WatchColors.TextPrimary,
                   fontSize = 10.sp,
                   fontWeight = FontWeight.Bold,
                 )

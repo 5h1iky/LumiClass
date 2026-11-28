@@ -42,7 +42,7 @@ import com.watch.hstimetable.domain.LiveDashboardSnapshot
 import com.watch.hstimetable.domain.LivePhase
 import com.watch.hstimetable.domain.WatchTimeUtils
 import com.watch.hstimetable.model.TimetableState
-import com.watch.hstimetable.ui.theme.SubjectPalettes
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimLazyScrollbar
 
@@ -52,46 +52,52 @@ fun WeeklyGridPage(
   snapshot: LiveDashboardSnapshot,
   onEditCell: (dayOfWeek: Int, periodId: Int) -> Unit,
 ) {
-  var previewEvenWeek by remember(snapshot.isEvenWeek) { mutableStateOf(snapshot.isEvenWeek) }
+  var previewEvenWeek by remember(snapshot.isEvenWeek, state.enableOddEvenWeek) {
+    mutableStateOf(state.enableOddEvenWeek && snapshot.isEvenWeek)
+  }
+  val effectiveEven = state.enableOddEvenWeek && previewEvenWeek
   val days = (1..state.weekDaysCount.coerceIn(5, 7)).toList()
   val sortedPeriods = remember(state.periods) { state.periods.sortedBy { it.startMinute } }
   val ongoingPeriodId = (snapshot.phase as? LivePhase.InClass)?.current?.period?.id
   val listState = rememberLazyListState()
-  val brand = SubjectPalettes.brandDefault
+  val theme = LocalWatchTheme.current
+  val brand = theme.brandPaletteSpec
 
   Column(
     modifier = Modifier
       .fillMaxSize()
       .padding(horizontal = 3.dp),
   ) {
-    // 顶部控制栏：单周/双周预览切换 + 操作提示
-    Row(
-      modifier = Modifier
-        .fillMaxWidth()
-        .padding(horizontal = 2.dp, vertical = 2.dp),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        WeekModeChip(
-          label = "单周",
-          selected = !previewEvenWeek,
-          onClick = { previewEvenWeek = false },
-        )
-        WeekModeChip(
-          label = "双周",
-          selected = previewEvenWeek,
-          onClick = { previewEvenWeek = true },
+    // 顶部控制栏：关闭单双周时自动隐藏单/双周胶囊，释放纵向空间给课表
+    if (state.enableOddEvenWeek) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 2.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          WeekModeChip(
+            label = "单周",
+            selected = !previewEvenWeek,
+            onClick = { previewEvenWeek = false },
+          )
+          WeekModeChip(
+            label = "双周",
+            selected = previewEvenWeek,
+            onClick = { previewEvenWeek = true },
+          )
+        }
+        Text(
+          text = "点格改课",
+          color = WatchColors.TextMuted,
+          fontSize = 8.5.sp,
         )
       }
-      Text(
-        text = "点格改课",
-        color = WatchColors.TextMuted,
-        fontSize = 8.5.sp,
-      )
     }
 
-    // 星期表头（今日使用多色流光高亮，其余暖炭）
+    // 星期表头
     Row(
       modifier = Modifier
         .fillMaxWidth()
@@ -117,11 +123,11 @@ fun WeeklyGridPage(
             .weight(1f)
             .clip(shape)
             .background(
-              if (isToday) brand.horizontalBrush(0.95f) else WatchColors.PillBgBrush,
+              if (isToday) brand.horizontalBrush(0.96f) else WatchColors.PillBgBrush,
             )
             .border(
               width = 0.6.dp,
-              color = if (isToday) Color(0x55FFF2E4) else Color.White.copy(alpha = 0.08f),
+              color = if (isToday) Color.White.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
               shape = shape,
             )
             .padding(vertical = 2.dp),
@@ -129,7 +135,7 @@ fun WeeklyGridPage(
         ) {
           Text(
             text = WatchTimeUtils.dayOfWeekSingleChar(dow),
-            color = if (isToday) Color.White else WatchColors.TextSecondary,
+            color = if (isToday) theme.onBrandFill else WatchColors.TextSecondary,
             fontSize = 9.sp,
             fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
           )
@@ -137,7 +143,7 @@ fun WeeklyGridPage(
       }
     }
 
-    // 多色流光宝石网格
+    // 网格内容（支持多色流光与极简黑白灰双模板）
     Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
       LazyColumn(
         state = listState,
@@ -168,38 +174,51 @@ fun WeeklyGridPage(
 
             days.forEach { dow ->
               val cell = state.schedule[dow]?.get(period.id)
-              val subId = state.activeSubjectIdFor(cell, previewEvenWeek)
+              val subId = state.activeSubjectIdFor(cell, effectiveEven)
               val subject = state.subjectById(subId)
               val isOngoingCell = (dow == snapshot.effectiveDayOfWeek && period.id == ongoingPeriodId)
               val cellShape = RoundedCornerShape(7.dp)
 
               if (subject != null && cell != null) {
-                val palette = SubjectPalettes.of(subject.paletteKey)
+                val palette = theme.paletteFor(subject.paletteKey)
+                val invertMonoOngoing = theme.isMonochrome && isOngoingCell
                 Box(
                   modifier = Modifier
                     .weight(1f)
                     .height(24.dp)
                     .clip(cellShape)
-                    .background(palette.diagonalBrush(alpha = 0.94f))
-                    .drawBehind {
-                      // 左上柔光微高光，让每颗色块像通透流光宝石
-                      drawCircle(
-                        brush = Brush.radialGradient(
-                          colors = listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
-                          center = Offset(size.width * 0.22f, size.height * 0.16f),
-                          radius = size.maxDimension * 0.72f,
-                        ),
-                        center = Offset(size.width * 0.22f, size.height * 0.16f),
-                        radius = size.maxDimension * 0.72f,
-                      )
-                    }
+                    .background(
+                      if (invertMonoOngoing) {
+                        Brush.linearGradient(listOf(Color.White, Color(0xFFE6E6E6)))
+                      } else {
+                        palette.diagonalBrush(alpha = 0.95f)
+                      },
+                    )
+                    .then(
+                      if (!theme.isMonochrome) {
+                        Modifier.drawBehind {
+                          drawCircle(
+                            brush = Brush.radialGradient(
+                              colors = listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
+                              center = Offset(size.width * 0.22f, size.height * 0.16f),
+                              radius = size.maxDimension * 0.72f,
+                            ),
+                            center = Offset(size.width * 0.22f, size.height * 0.16f),
+                            radius = size.maxDimension * 0.72f,
+                          )
+                        }
+                      } else Modifier,
+                    )
                     .border(
                       width = if (isOngoingCell) 1.4.dp else 0.65.dp,
                       brush = if (isOngoingCell) {
-                        Brush.linearGradient(listOf(Color.White, Color(0xFFFFE4B5)))
+                        Brush.linearGradient(listOf(Color.White, Color(0xFFE5E5E5)))
                       } else {
                         Brush.linearGradient(
-                          listOf(Color.White.copy(alpha = 0.36f), Color.White.copy(alpha = 0.08f)),
+                          listOf(
+                            Color.White.copy(alpha = if (theme.isMonochrome) 0.34f else 0.36f),
+                            Color.White.copy(alpha = 0.08f),
+                          ),
                         )
                       },
                       shape = cellShape,
@@ -210,10 +229,10 @@ fun WeeklyGridPage(
                   Text(
                     text = subject.shortName,
                     style = TextStyle(
-                      color = Color.White,
+                      color = if (invertMonoOngoing) Color(0xFF0A0A0A) else Color.White,
                       fontSize = if (days.size >= 7) 9.sp else 10.sp,
                       fontWeight = FontWeight.ExtraBold,
-                      shadow = Shadow(
+                      shadow = if (theme.isMonochrome) null else Shadow(
                         color = Color(0x66000000),
                         offset = Offset(0f, 1f),
                         blurRadius = 3f,
@@ -222,14 +241,16 @@ fun WeeklyGridPage(
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
                   )
-                  if (cell.splitOddEven) {
+                  if (state.enableOddEvenWeek && cell.splitOddEven) {
                     Box(
                       modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(2.dp)
                         .size(3.5.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.92f)),
+                        .background(
+                          if (invertMonoOngoing) Color.Black else Color.White.copy(alpha = 0.92f),
+                        ),
                     )
                   }
                 }
@@ -242,7 +263,7 @@ fun WeeklyGridPage(
                     .background(Color.White.copy(alpha = 0.03f))
                     .border(
                       width = if (isOngoingCell) 1.1.dp else 0.45.dp,
-                      color = if (isOngoingCell) brand.softTextColor else Color.White.copy(alpha = 0.07f),
+                      color = if (isOngoingCell) brand.softTextColor else Color.White.copy(alpha = 0.08f),
                       shape = cellShape,
                     )
                     .clickable { onEditCell(dow, period.id) },
@@ -273,19 +294,20 @@ private fun WeekModeChip(
   selected: Boolean,
   onClick: () -> Unit,
 ) {
+  val theme = LocalWatchTheme.current
   val shape = RoundedCornerShape(9.dp)
-  val palette = SubjectPalettes.brandDefault
+  val palette = theme.brandPaletteSpec
   Box(
     modifier = Modifier
       .clip(shape)
-      .background(if (selected) palette.horizontalBrush(0.95f) else WatchColors.PillBgBrush)
-      .border(0.65.dp, Color.White.copy(alpha = if (selected) 0.34f else 0.12f), shape)
+      .background(if (selected) palette.horizontalBrush(0.96f) else WatchColors.PillBgBrush)
+      .border(0.65.dp, Color.White.copy(alpha = if (selected) 0.40f else 0.14f), shape)
       .clickable(onClick = onClick)
       .padding(horizontal = 8.dp, vertical = 3.dp),
   ) {
     Text(
       text = label,
-      color = if (selected) Color.White else WatchColors.TextSecondary,
+      color = if (selected) theme.onBrandFill else WatchColors.TextSecondary,
       fontSize = 9.sp,
       fontWeight = FontWeight.Bold,
     )

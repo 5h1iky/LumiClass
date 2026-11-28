@@ -34,6 +34,7 @@ import com.watch.hstimetable.domain.LivePhase
 import com.watch.hstimetable.domain.ResolvedCourseEntry
 import com.watch.hstimetable.domain.WatchTimeUtils
 import com.watch.hstimetable.ui.theme.GradientSubjectBadge
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.LuminousProgressBar
 import com.watch.hstimetable.ui.theme.SubjectPalettes
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
@@ -59,13 +60,17 @@ fun NowDashboardPage(
         .padding(start = 4.dp, end = 7.dp, top = 2.dp, bottom = 6.dp),
       verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-      // 1. 顶部元信息胶囊条：周次单双周 + 高考/期末倒计时 + 调休标签
+      // 1. 顶部元信息胶囊条：周次(可选单双周) + 考试倒计时 + 调休标签
       Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
       ) {
-        val weekTag = "第${snapshot.weekNumber}周·${if (snapshot.isEvenWeek) "双周" else "单周"}"
+        val weekTag = if (snapshot.enableOddEvenWeek) {
+          "第${snapshot.weekNumber}周·${if (snapshot.isEvenWeek) "双周" else "单周"}"
+        } else {
+          "第${snapshot.weekNumber}周"
+        }
         MetaPill(
           text = weekTag,
           paletteKey = "slate",
@@ -112,6 +117,7 @@ fun NowDashboardPage(
         is LivePhase.AfterSchool -> {
           AfterSchoolHeroCard(
             phase = phase,
+            showOddEven = snapshot.enableOddEvenWeek,
             onJumpToDaily = onJumpToDaily,
           )
         }
@@ -141,7 +147,7 @@ fun NowDashboardPage(
           )
         }
 
-        snapshot.upcomingToday.forEach { entry ->
+        snapshot.upcomingToday.take(2).forEach { entry ->
           UpcomingCompactStrip(
             entry = entry,
             onClick = { onOpenEditor(snapshot.effectiveDayOfWeek, entry.period.id) },
@@ -163,12 +169,13 @@ private fun MetaPill(
   paletteKey: String,
   onClick: (() -> Unit)? = null,
 ) {
-  val palette = SubjectPalettes.of(paletteKey)
+  val theme = LocalWatchTheme.current
+  val palette = theme.paletteFor(paletteKey)
   val shape = RoundedCornerShape(9.dp)
   val mod = Modifier
     .clip(shape)
-    .background(palette.subtleCardFill())
-    .border(0.6.dp, palette.subtleBorderBrush(), shape)
+    .background(if (theme.isMonochrome) theme.pillBgBrush else palette.subtleCardFill())
+    .border(0.6.dp, if (theme.isMonochrome) theme.glassBorderBrush else palette.subtleBorderBrush(), shape)
     .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     .padding(horizontal = 6.dp, vertical = 2.5.dp)
 
@@ -455,10 +462,12 @@ private fun BreakHeroCard(
 @Composable
 private fun AfterSchoolHeroCard(
   phase: LivePhase.AfterSchool,
+  showOddEven: Boolean,
   onJumpToDaily: () -> Unit,
 ) {
-  val firstPalette = phase.tomorrowPreview.firstOrNull()?.let { SubjectPalettes.of(it.subject.paletteKey) }
-    ?: SubjectPalettes.of("gold")
+  val theme = LocalWatchTheme.current
+  val firstPalette = phase.tomorrowPreview.firstOrNull()?.let { theme.paletteFor(it.subject.paletteKey) }
+    ?: theme.brandPaletteSpec
   TexturedGlassCard(
     modifier = Modifier.fillMaxWidth(),
     cornerRadius = 15.dp,
@@ -490,7 +499,12 @@ private fun AfterSchoolHeroCard(
         )
       }
 
-      val tomorrowLabel = "${WatchTimeUtils.dayOfWeekShort(phase.tomorrowDayOfWeek)} · ${if (phase.tomorrowIsEvenWeek) "双周" else "单周"}"
+      val tomorrowLabel = buildString {
+        append(WatchTimeUtils.dayOfWeekShort(phase.tomorrowDayOfWeek))
+        if (showOddEven) {
+          append(if (phase.tomorrowIsEvenWeek) " · 双周" else " · 单周")
+        }
+      }
       Text(
         text = if (phase.tomorrowPreview.isEmpty()) {
           "明日（$tomorrowLabel）无排课"
@@ -501,8 +515,8 @@ private fun AfterSchoolHeroCard(
         fontSize = 9.5.sp,
       )
 
-      phase.tomorrowPreview.forEach { entry ->
-        val p = SubjectPalettes.of(entry.subject.paletteKey)
+      phase.tomorrowPreview.take(3).forEach { entry ->
+        val p = theme.paletteFor(entry.subject.paletteKey)
         Row(
           modifier = Modifier
             .fillMaxWidth()

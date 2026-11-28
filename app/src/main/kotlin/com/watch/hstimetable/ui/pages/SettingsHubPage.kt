@@ -12,12 +12,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Vibration
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -34,21 +39,28 @@ import com.watch.hstimetable.domain.WatchTimeUtils
 import com.watch.hstimetable.model.TimetableState
 import com.watch.hstimetable.ui.SubScreenRoute
 import com.watch.hstimetable.ui.theme.GradientIconBadge
-import com.watch.hstimetable.ui.theme.SubjectPalettes
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
+import com.watch.hstimetable.ui.theme.ThemeTemplateRegistry
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimScrollbar
+import com.watch.hstimetable.ui.theme.WatchTogglePill
 import kotlin.math.roundToInt
 
 @Composable
 fun SettingsHubPage(
   state: TimetableState,
   snapshot: LiveDashboardSnapshot,
+  versionName: String,
+  hasAnnouncement: Boolean,
+  onToggleAutoSync: (Boolean) -> Unit,
   onNavigate: (SubScreenRoute) -> Unit,
+  onReopenOnboarding: () -> Unit,
 ) {
   val scrollState = rememberScrollState()
   val scalePct = (state.displayConfig.uiScale * 100).roundToInt()
   val fontPct = (state.displayConfig.fontScale * 100).roundToInt()
+  val themeName = ThemeTemplateRegistry.byId(state.displayConfig.themeTemplateId).name
 
   Box(modifier = Modifier.fillMaxSize()) {
     Column(
@@ -59,11 +71,35 @@ fun SettingsHubPage(
       verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       SettingEntryCard(
+        icon = Icons.Rounded.Palette,
+        title = "主题模板与形态",
+        subtitle = "$themeName · ${state.displayConfig.layoutMode.shortLabel}",
+        paletteKey = "brand",
+        onClick = { onNavigate(SubScreenRoute.ThemeSettings) },
+      )
+
+      SettingEntryCard(
         icon = Icons.Rounded.AspectRatio,
         title = "界面缩放与屏幕适配",
         subtitle = "控件 $scalePct% · 字号 $fontPct% · 边距 ${state.displayConfig.safePaddingDp}dp",
-        paletteKey = "brand",
+        paletteKey = "coral",
         onClick = { onNavigate(SubScreenRoute.ScaleSettings) },
+      )
+
+      SettingEntryCard(
+        icon = Icons.Rounded.CalendarMonth,
+        title = "学期周次与单双周",
+        subtitle = buildString {
+          append("第 ${snapshot.weekNumber} 周")
+          if (state.enableOddEvenWeek) {
+            append(" (${if (snapshot.isEvenWeek) "双周" else "单周"})")
+          } else {
+            append(" · 单双周关")
+          }
+          append(" · ${state.weekDaysCount}天制")
+        },
+        paletteKey = "iris",
+        onClick = { onNavigate(SubScreenRoute.SemesterSettings) },
       )
 
       SettingEntryCard(
@@ -84,14 +120,6 @@ fun SettingsHubPage(
         subtitle = "共 ${state.periods.size} 节课 · 步进调时/模板",
         paletteKey = "jade",
         onClick = { onNavigate(SubScreenRoute.PeriodSchedule) },
-      )
-
-      SettingEntryCard(
-        icon = Icons.Rounded.CalendarMonth,
-        title = "学期周次与星期制",
-        subtitle = "第 ${snapshot.weekNumber} 周 (${if (snapshot.isEvenWeek) "双周" else "单周"}) · ${state.weekDaysCount}天制",
-        paletteKey = "iris",
-        onClick = { onNavigate(SubScreenRoute.SemesterSettings) },
       )
 
       SettingEntryCard(
@@ -125,6 +153,73 @@ fun SettingsHubPage(
         paletteKey = "slate",
         onClick = { onNavigate(SubScreenRoute.BackupManage) },
       )
+
+      SettingEntryCard(
+        icon = Icons.Rounded.AutoFixHigh,
+        title = "重新运行新手引导",
+        subtitle = "一步步快速重设模板、双休与作息",
+        paletteKey = "mist_blue",
+        onClick = onReopenOnboarding,
+      )
+
+      // 同类课程自动同步教室与老师开关
+      TexturedGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 12.dp) {
+        val syncPalette = LocalWatchTheme.current.paletteFor("jade")
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+          GradientIconBadge(
+            icon = Icons.Rounded.Sync,
+            contentDescription = "同类课自动同步",
+            palette = syncPalette,
+            size = 25.dp,
+            iconSize = 14.5.dp,
+            cornerRadius = 8.dp,
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "同类课同步教室与老师",
+              color = WatchColors.TextPrimary,
+              fontSize = 10.5.sp,
+              fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = if (state.autoSyncSubjectMeta) "已开启 · 改一节自动同步全周同科" else "已关闭 · 仅改单节课程",
+              color = WatchColors.TextSecondary,
+              fontSize = 8.2.sp,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+          WatchTogglePill(
+            checked = state.autoSyncSubjectMeta,
+            onCheckedChange = onToggleAutoSync,
+            palette = syncPalette,
+          )
+        }
+      }
+
+      SettingEntryCard(
+        icon = Icons.Rounded.Campaign,
+        title = "公告与检查更新",
+        subtitle = if (hasAnnouncement) "有最新公告 · 当前 v$versionName" else "查看公告 · 检查 v$versionName 更新",
+        paletteKey = "amber",
+        onClick = { onNavigate(SubScreenRoute.UpdateCheck) },
+      )
+
+      SettingEntryCard(
+        icon = Icons.Rounded.Person,
+        title = "关于作者",
+        subtitle = "@5h1iky · GitHub · 主页 · B 站",
+        paletteKey = "brand",
+        onClick = { onNavigate(SubScreenRoute.AboutAuthor) },
+      )
     }
 
     WatchSlimScrollbar(
@@ -142,7 +237,7 @@ private fun SettingEntryCard(
   paletteKey: String,
   onClick: () -> Unit,
 ) {
-  val palette = SubjectPalettes.of(paletteKey)
+  val palette = LocalWatchTheme.current.paletteFor(paletteKey)
   TexturedGlassCard(
     modifier = Modifier.fillMaxWidth(),
     cornerRadius = 12.dp,

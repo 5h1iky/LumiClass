@@ -49,6 +49,7 @@ import com.watch.hstimetable.model.DaySection
 import com.watch.hstimetable.model.PeriodSlot
 import com.watch.hstimetable.model.TimetableState
 import com.watch.hstimetable.ui.theme.GradientSubjectBadge
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.LuminousProgressBar
 import com.watch.hstimetable.ui.theme.SubjectPalettes
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
@@ -175,24 +176,27 @@ fun DailyTimelinePage(
         },
       )
 
+      val theme = LocalWatchTheme.current
+      val brand = theme.brandPaletteSpec
       val titleText = buildString {
         append(WatchTimeUtils.dayOfWeekShort(selectedDow))
         if (isViewingToday) {
           append(if (snapshot.isTempSwapped) " · 今日调休" else " · 今天")
         }
-        append(if (isEvenWeek) " (双)" else " (单)")
+        if (state.enableOddEvenWeek) {
+          append(if (isEvenWeek) " (双)" else " (单)")
+        }
       }
-      val brand = SubjectPalettes.brandDefault
       Box(
         modifier = Modifier
           .weight(1f)
           .padding(horizontal = 4.dp)
           .clip(RoundedCornerShape(10.dp))
           .background(
-            if (isViewingToday) {
-              brand.subtleCardFill()
-            } else {
-              WatchColors.PillBgBrush
+            when {
+              isViewingToday && theme.isMonochrome -> brand.horizontalBrush(0.95f)
+              isViewingToday -> brand.subtleCardFill()
+              else -> WatchColors.PillBgBrush
             },
           )
           .border(
@@ -206,7 +210,11 @@ fun DailyTimelinePage(
       ) {
         Text(
           text = titleText,
-          color = if (isViewingToday) brand.softTextColor else WatchColors.TextPrimary,
+          color = when {
+            isViewingToday && theme.isMonochrome -> theme.onBrandFill
+            isViewingToday -> brand.softTextColor
+            else -> WatchColors.TextPrimary
+          },
           fontSize = 10.sp,
           fontWeight = FontWeight.Bold,
           maxLines = 1,

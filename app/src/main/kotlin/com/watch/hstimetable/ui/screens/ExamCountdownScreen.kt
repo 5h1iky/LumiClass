@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.watch.hstimetable.domain.WatchTimeUtils
 import com.watch.hstimetable.model.ExamCountdownConfig
 import com.watch.hstimetable.ui.components.GestureSubScreenContainer
-import com.watch.hstimetable.ui.theme.SubjectPalettes
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimScrollbar
@@ -40,7 +40,8 @@ fun ExamCountdownScreen(
   onBack: () -> Unit,
 ) {
   val scrollState = rememberScrollState()
-  val coral = SubjectPalettes.of("coral")
+  val theme = LocalWatchTheme.current
+  val coral = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor("coral")
   val daysLeft = WatchTimeUtils.daysUntilDate(
     todayEpochDay,
     config.targetYear,
@@ -127,7 +128,7 @@ fun ExamCountdownScreen(
                 ) {
                   Text(
                     text = name,
-                    color = if (sel) Color.White else WatchColors.TextSecondary,
+                    color = if (sel) theme.onBrandFill else WatchColors.TextSecondary,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                   )

@@ -29,6 +29,7 @@ import com.watch.hstimetable.model.DisplayScaleConfig
 import com.watch.hstimetable.model.SimulatorPreset
 import com.watch.hstimetable.ui.components.GestureSubScreenContainer
 import com.watch.hstimetable.ui.theme.GradientSubjectBadge
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.LuminousProgressBar
 import com.watch.hstimetable.ui.theme.SubjectPalettes
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
@@ -46,8 +47,9 @@ fun ScaleSettingsScreen(
   onBack: () -> Unit,
 ) {
   val scrollState = rememberScrollState()
-  val primary = SubjectPalettes.brandDefault
-  val iris = SubjectPalettes.of("iris")
+  val theme = LocalWatchTheme.current
+  val primary = theme.brandPaletteSpec
+  val iris = theme.paletteFor("iris")
   val uiPct = (config.uiScale * 100).roundToInt()
   val fontPct = (config.fontScale * 100).roundToInt()
 
@@ -139,7 +141,7 @@ fun ScaleSettingsScreen(
             ) {
               Text(
                 text = label,
-                color = if (selected) Color.White else WatchColors.TextSecondary,
+                color = if (selected) theme.onBrandFill else WatchColors.TextSecondary,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
               )
@@ -253,7 +255,7 @@ fun ScaleSettingsScreen(
                   ) {
                     Text(
                       text = preset.shortLabel,
-                      color = if (sel) Color.White else WatchColors.TextSecondary,
+                      color = if (sel) theme.onBrandFill else WatchColors.TextSecondary,
                       fontSize = 8.5.sp,
                       fontWeight = FontWeight.Bold,
                     )

@@ -48,6 +48,7 @@ data class LiveDashboardSnapshot(
   val clock: WatchClockInfo,
   val weekNumber: Int,
   val isEvenWeek: Boolean,
+  val enableOddEvenWeek: Boolean,
   val originalDayOfWeek: Int,
   val effectiveDayOfWeek: Int,
   val isTempSwapped: Boolean,
@@ -66,15 +67,19 @@ object TimetableStatusEngine {
     isEvenWeek: Boolean,
     currentMinuteOfDay: Int? = null,
   ): List<ResolvedCourseEntry> {
+    val effectiveEven = state.enableOddEvenWeek && isEvenWeek
     val dayMap = state.schedule[dayOfWeek].orEmpty()
     val sortedPeriods = state.periods.sortedBy { it.startMinute }
     return sortedPeriods.mapNotNull { period ->
       val cell = dayMap[period.id] ?: return@mapNotNull null
-      val subId = state.activeSubjectIdFor(cell, isEvenWeek) ?: return@mapNotNull null
+      val subId = state.activeSubjectIdFor(cell, effectiveEven) ?: return@mapNotNull null
       val subject = state.subjectById(subId) ?: return@mapNotNull null
       val resolvedRoom = cell.room.ifBlank { subject.defaultRoom }
       val resolvedTeacher = cell.teacher.ifBlank { subject.defaultTeacher }
-      val isEvenVariant = cell.splitOddEven && isEvenWeek && !cell.evenWeekSubjectId.isNullOrBlank()
+      val isEvenVariant = state.enableOddEvenWeek &&
+        cell.splitOddEven &&
+        effectiveEven &&
+        !cell.evenWeekSubjectId.isNullOrBlank()
       val (progressState, fraction) = if (currentMinuteOfDay == null) {
         SlotProgressState.UPCOMING to 0f
       } else {
@@ -129,14 +134,14 @@ object TimetableStatusEngine {
     clock: WatchClockInfo,
   ): LiveDashboardSnapshot {
     val weekNumber = WatchTimeUtils.computeWeekNumber(clock.epochDay, state.semesterStartEpochDay)
-    val isEvenWeek = WatchTimeUtils.isEvenWeek(weekNumber)
+    val isEvenWeek = if (state.enableOddEvenWeek) WatchTimeUtils.isEvenWeek(weekNumber) else false
     val (effectiveDay, isTempSwapped) = effectiveDayFor(state, clock.epochDay, clock.dayOfWeek)
 
     val todayEntries = if (effectiveDay <= state.weekDaysCount || isTempSwapped) {
       resolveDayEntries(state, effectiveDay, isEvenWeek, clock.minuteOfDay)
     } else {
-      // 如果不在周制天数内（例如 5 天制下的周六/日），仍检查是否有用户手动排的课
-      resolveDayEntries(state, effectiveDay, isEvenWeek, clock.minuteOfDay)
+      // 双休日（不在 weekDaysCount 内）默认按休息处理，不把演示周六课强行塞入双休
+      emptyList()
     }
 
     val currentSecondOfDay = clock.minuteOfDay * 60L + clock.secondOfMinute
@@ -156,7 +161,7 @@ object TimetableStatusEngine {
       val progress = ((currentSecondOfDay - startSec).toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
       val updatedCurrent = ongoing.copy(progressState = SlotProgressState.ONGOING, progressFraction = progress)
       phase = LivePhase.InClass(current = updatedCurrent, remainingSeconds = remaining, progress = progress)
-      upcoming = todayEntries.filter { it.period.startMinute > ongoing.period.startMinute }.take(2)
+      upcoming = todayEntries.filter { it.period.startMinute > ongoing.period.startMinute }
       accentKey = ongoing.subject.paletteKey
     } else {
       val nextToday = todayEntries.firstOrNull { it.period.startMinute > clock.minuteOfDay }
@@ -169,14 +174,18 @@ object TimetableStatusEngine {
           secondsToStart = secondsToStart,
           isBeforeFirstClass = clock.minuteOfDay < firstStart,
         )
-        upcoming = todayEntries.filter { it.period.startMinute > nextToday.period.startMinute }.take(2)
+        upcoming = todayEntries.filter { it.period.startMinute > nextToday.period.startMinute }
         accentKey = nextToday.subject.paletteKey
       } else {
         val tomorrowEpoch = clock.epochDay + 1L
         val tomorrowDow = WatchTimeUtils.dayOfWeekFromEpochDay(tomorrowEpoch)
         val tomorrowWeek = WatchTimeUtils.computeWeekNumber(tomorrowEpoch, state.semesterStartEpochDay)
-        val tomorrowEven = WatchTimeUtils.isEvenWeek(tomorrowWeek)
-        val tomorrowEntries = resolveDayEntries(state, tomorrowDow, tomorrowEven).take(3)
+        val tomorrowEven = if (state.enableOddEvenWeek) WatchTimeUtils.isEvenWeek(tomorrowWeek) else false
+        val tomorrowEntries = if (tomorrowDow <= state.weekDaysCount) {
+          resolveDayEntries(state, tomorrowDow, tomorrowEven).take(4)
+        } else {
+          emptyList()
+        }
         phase = LivePhase.AfterSchool(
           tomorrowDayOfWeek = tomorrowDow,
           tomorrowIsEvenWeek = tomorrowEven,
@@ -184,7 +193,7 @@ object TimetableStatusEngine {
           hadClassesToday = todayEntries.isNotEmpty(),
         )
         upcoming = emptyList()
-        accentKey = tomorrowEntries.firstOrNull()?.subject?.paletteKey ?: "gold"
+        accentKey = tomorrowEntries.firstOrNull()?.subject?.paletteKey ?: "brand"
       }
     }
 
@@ -201,6 +210,7 @@ object TimetableStatusEngine {
       clock = clock,
       weekNumber = weekNumber,
       isEvenWeek = isEvenWeek,
+      enableOddEvenWeek = state.enableOddEvenWeek,
       originalDayOfWeek = clock.dayOfWeek,
       effectiveDayOfWeek = effectiveDay,
       isTempSwapped = isTempSwapped,

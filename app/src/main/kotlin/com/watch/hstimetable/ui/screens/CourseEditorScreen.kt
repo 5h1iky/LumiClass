@@ -37,6 +37,7 @@ import com.watch.hstimetable.model.CourseCell
 import com.watch.hstimetable.model.SubjectItem
 import com.watch.hstimetable.model.TimetableState
 import com.watch.hstimetable.ui.components.GestureSubScreenContainer
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.SubjectPalettes
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
@@ -50,6 +51,7 @@ fun CourseEditorScreen(
   periodId: Int,
   onSaveCell: (CourseCell?) -> Unit,
   onAddSubject: (shortName: String, fullName: String, paletteKey: String, room: String, teacher: String) -> SubjectItem?,
+  onToggleAutoSyncSubjectMeta: (Boolean) -> Unit,
   onBack: () -> Unit,
 ) {
   val period = state.periods.firstOrNull { it.id == periodId }
@@ -58,6 +60,7 @@ fun CourseEditorScreen(
   var primarySubId by remember(dayOfWeek, periodId) {
     mutableStateOf(existing?.primarySubjectId ?: state.subjects.firstOrNull()?.id.orEmpty())
   }
+  val initialSubject = state.subjectById(primarySubId)
   var splitOddEven by remember(dayOfWeek, periodId) {
     mutableStateOf(existing?.splitOddEven ?: false)
   }
@@ -66,8 +69,12 @@ fun CourseEditorScreen(
   }
   var pickingForEven by remember { mutableStateOf(false) }
 
-  var room by remember(dayOfWeek, periodId) { mutableStateOf(existing?.room.orEmpty()) }
-  var teacher by remember(dayOfWeek, periodId) { mutableStateOf(existing?.teacher.orEmpty()) }
+  var room by remember(dayOfWeek, periodId) {
+    mutableStateOf(existing?.room?.ifBlank { initialSubject?.defaultRoom.orEmpty() } ?: initialSubject?.defaultRoom.orEmpty())
+  }
+  var teacher by remember(dayOfWeek, periodId) {
+    mutableStateOf(existing?.teacher?.ifBlank { initialSubject?.defaultTeacher.orEmpty() } ?: initialSubject?.defaultTeacher.orEmpty())
+  }
   var noteTag by remember(dayOfWeek, periodId) { mutableStateOf(existing?.noteTag.orEmpty()) }
 
   var showAddSubjectPanel by remember { mutableStateOf(false) }
@@ -75,10 +82,11 @@ fun CourseEditorScreen(
   var newSubShort by remember { mutableStateOf("") }
   var newSubPalette by remember { mutableStateOf("cyan_indigo") }
 
+  val theme = LocalWatchTheme.current
   val primarySubject = state.subjectById(primarySubId)
   val evenSubject = state.subjectById(evenSubId)
-  val activePaletteKey = primarySubject?.paletteKey ?: "coral"
-  val activePalette = SubjectPalettes.of(activePaletteKey)
+  val activePaletteKey = primarySubject?.paletteKey ?: "brand"
+  val activePalette = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor(activePaletteKey)
   val scrollState = rememberScrollState()
 
   val title = "${WatchTimeUtils.dayOfWeekShort(dayOfWeek)} · ${period?.label ?: "课程编辑"}"
@@ -92,8 +100,8 @@ fun CourseEditorScreen(
       Box(
         modifier = Modifier
           .clip(saveShape)
-          .background(activePalette.horizontalBrush(0.92f))
-          .border(0.7.dp, Color.White.copy(alpha = 0.28f), saveShape)
+          .background(activePalette.horizontalBrush(0.95f))
+          .border(0.7.dp, Color.White.copy(alpha = 0.32f), saveShape)
           .clickable {
             if (primarySubId.isBlank()) {
               onSaveCell(null)
@@ -101,8 +109,8 @@ fun CourseEditorScreen(
               onSaveCell(
                 CourseCell(
                   primarySubjectId = primarySubId,
-                  evenWeekSubjectId = if (splitOddEven) evenSubId else null,
-                  splitOddEven = splitOddEven,
+                  evenWeekSubjectId = if (state.enableOddEvenWeek && splitOddEven) evenSubId else existing?.evenWeekSubjectId,
+                  splitOddEven = if (state.enableOddEvenWeek) splitOddEven else (existing?.splitOddEven ?: false),
                   room = room.trim(),
                   teacher = teacher.trim(),
                   noteTag = noteTag.trim(),
@@ -115,7 +123,7 @@ fun CourseEditorScreen(
       ) {
         Text(
           text = "保存",
-          color = Color.White,
+          color = theme.onBrandFill,
           fontSize = 10.sp,
           fontWeight = FontWeight.Bold,
         )
@@ -130,53 +138,55 @@ fun CourseEditorScreen(
           .padding(start = 5.dp, end = 7.dp, top = 2.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
       ) {
-        // 单双周开关 + 当前选择提示
-        TexturedGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 11.dp) {
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
+        // 仅当全局开启单双周功能时才显示单双周分设开关
+        if (state.enableOddEvenWeek) {
+          TexturedGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 11.dp) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              Text(
-                text = "区分单周 / 双周不同课",
-                color = WatchColors.TextPrimary,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-              )
-              WatchTogglePill(
-                checked = splitOddEven,
-                onCheckedChange = {
-                  splitOddEven = it
-                  if (!it) pickingForEven = false
-                },
-                palette = activePalette,
-              )
-            }
-            if (splitOddEven) {
               Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                WeekSlotTab(
-                  label = "单周：${primarySubject?.fullName ?: "未选"}",
-                  selected = !pickingForEven,
-                  paletteKey = primarySubject?.paletteKey ?: "coral",
-                  modifier = Modifier.weight(1f),
-                  onClick = { pickingForEven = false },
+                Text(
+                  text = "区分单周 / 双周不同课",
+                  color = WatchColors.TextPrimary,
+                  fontSize = 10.5.sp,
+                  fontWeight = FontWeight.SemiBold,
                 )
-                WeekSlotTab(
-                  label = "双周：${evenSubject?.fullName ?: "未选"}",
-                  selected = pickingForEven,
-                  paletteKey = evenSubject?.paletteKey ?: "jade",
-                  modifier = Modifier.weight(1f),
-                  onClick = { pickingForEven = true },
+                WatchTogglePill(
+                  checked = splitOddEven,
+                  onCheckedChange = {
+                    splitOddEven = it
+                    if (!it) pickingForEven = false
+                  },
+                  palette = activePalette,
                 )
+              }
+              if (splitOddEven) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                  WeekSlotTab(
+                    label = "单周：${primarySubject?.fullName ?: "未选"}",
+                    selected = !pickingForEven,
+                    paletteKey = primarySubject?.paletteKey ?: "coral",
+                    modifier = Modifier.weight(1f),
+                    onClick = { pickingForEven = false },
+                  )
+                  WeekSlotTab(
+                    label = "双周：${evenSubject?.fullName ?: "未选"}",
+                    selected = pickingForEven,
+                    paletteKey = evenSubject?.paletteKey ?: "jade",
+                    modifier = Modifier.weight(1f),
+                    onClick = { pickingForEven = true },
+                  )
+                }
               }
             }
           }
@@ -275,14 +285,14 @@ fun CourseEditorScreen(
               }
             }
 
-            val currentPickedId = if (splitOddEven && pickingForEven) evenSubId else primarySubId
+            val currentPickedId = if (state.enableOddEvenWeek && splitOddEven && pickingForEven) evenSubId else primarySubId
             state.subjects.chunked(4).forEach { rowSubjects ->
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
               ) {
                 rowSubjects.forEach { sub ->
-                  val palette = SubjectPalettes.of(sub.paletteKey)
+                  val palette = theme.paletteFor(sub.paletteKey)
                   val selected = currentPickedId == sub.id
                   val shape = RoundedCornerShape(8.dp)
                   Box(
@@ -290,7 +300,12 @@ fun CourseEditorScreen(
                       .weight(1f)
                       .clip(shape)
                       .background(
-                        if (selected) palette.diagonalBrush(0.95f) else palette.subtleCardFill(),
+                        when {
+                          selected && theme.isMonochrome -> theme.brandPaletteSpec.horizontalBrush(0.98f)
+                          selected -> palette.diagonalBrush(0.95f)
+                          theme.isMonochrome -> theme.pillBgBrush
+                          else -> palette.subtleCardFill()
+                        },
                       )
                       .border(
                         width = if (selected) 1.2.dp else 0.5.dp,
@@ -298,11 +313,18 @@ fun CourseEditorScreen(
                         shape = shape,
                       )
                       .clickable {
-                        if (splitOddEven && pickingForEven) {
+                        if (state.enableOddEvenWeek && splitOddEven && pickingForEven) {
                           evenSubId = sub.id
                         } else {
+                          val changed = primarySubId != sub.id
                           primarySubId = sub.id
-                          if (room.isBlank()) room = sub.defaultRoom
+                          if (changed && state.autoSyncSubjectMeta) {
+                            room = sub.defaultRoom
+                            teacher = sub.defaultTeacher
+                          } else {
+                            if (room.isBlank()) room = sub.defaultRoom
+                            if (teacher.isBlank()) teacher = sub.defaultTeacher
+                          }
                         }
                       }
                       .padding(vertical = 5.dp),
@@ -310,7 +332,11 @@ fun CourseEditorScreen(
                   ) {
                     Text(
                       text = sub.fullName.take(3),
-                      color = if (selected) Color.White else palette.softTextColor,
+                      color = when {
+                        selected && theme.isMonochrome -> theme.onBrandFill
+                        selected -> Color.White
+                        else -> palette.softTextColor
+                      },
                       fontSize = 9.5.sp,
                       fontWeight = FontWeight.Bold,
                       maxLines = 1,
@@ -410,6 +436,40 @@ fun CourseEditorScreen(
           }
         }
 
+        // 同类课程自动同步开关（同时可在设置中统一开关）
+        TexturedGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 11.dp) {
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
+              Text(
+                text = "同类课自动同步教室与老师",
+                color = WatchColors.TextPrimary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = if (state.autoSyncSubjectMeta) {
+                  "保存时自动更新全周「${primarySubject?.fullName ?: "该科目"}」（不改备忘）"
+                } else {
+                  "已关闭 · 仅修改当前这一节课"
+                },
+                color = WatchColors.TextSecondary,
+                fontSize = 8.sp,
+              )
+            }
+            WatchTogglePill(
+              checked = state.autoSyncSubjectMeta,
+              onCheckedChange = onToggleAutoSyncSubjectMeta,
+              palette = activePalette,
+            )
+          }
+        }
+
         // 清空本节按钮
         Box(
           modifier = Modifier
@@ -478,20 +538,21 @@ private fun QuickTagChip(
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
+  val theme = LocalWatchTheme.current
   val shape = RoundedCornerShape(7.dp)
-  val p = SubjectPalettes.brandDefault
+  val p = theme.brandPaletteSpec
   Box(
     modifier = modifier
       .clip(shape)
-      .background(if (selected) p.horizontalBrush(0.92f) else WatchColors.PillBgBrush)
-      .border(0.5.dp, Color.White.copy(alpha = if (selected) 0.28f else 0.1f), shape)
+      .background(if (selected) p.horizontalBrush(0.95f) else WatchColors.PillBgBrush)
+      .border(0.5.dp, Color.White.copy(alpha = if (selected) 0.35f else 0.12f), shape)
       .clickable(onClick = onClick)
       .padding(vertical = 3.5.dp, horizontal = 2.dp),
     contentAlignment = Alignment.Center,
   ) {
     Text(
       text = text,
-      color = if (selected) Color.White else WatchColors.TextSecondary,
+      color = if (selected) theme.onBrandFill else WatchColors.TextSecondary,
       fontSize = 8.sp,
       fontWeight = FontWeight.Medium,
       maxLines = 1,

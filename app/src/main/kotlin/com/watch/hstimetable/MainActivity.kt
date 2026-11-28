@@ -7,7 +7,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.watch.hstimetable.ui.MainWatchApp
-import com.watch.hstimetable.ui.theme.WatchTimetableTheme
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -17,9 +16,7 @@ class MainActivity : ComponentActivity() {
       navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
     )
     setContent {
-      WatchTimetableTheme {
-        MainWatchApp()
-      }
+      MainWatchApp()
     }
   }
 }

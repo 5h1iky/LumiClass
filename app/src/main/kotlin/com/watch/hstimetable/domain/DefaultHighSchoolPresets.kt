@@ -72,106 +72,114 @@ object DefaultHighSchoolPresets {
     noteTag = note,
   )
 
-  fun demoSchedule(): Map<Int, Map<Int, CourseCell>> = mapOf(
-    // 周一
-    1 to mapOf(
-      1 to c("chi", "本班", "背诵", evenSub = "eng"),
-      2 to c("math", "本班"),
-      3 to c("eng", "本班"),
-      4 to c("phy", "302走班", "带卷子"),
-      5 to c("chem", "205走班"),
-      6 to c("chi", "本班"),
-      7 to c("bio", "本班"),
-      8 to c("pe", "操场"),
-      9 to c("cls", "本班", "班会"),
-      10 to c("math", "本班", "自习答疑"),
-      11 to c("phy", "本班"),
-      12 to c("study", "本班"),
-    ),
-    // 周二
-    2 to mapOf(
-      1 to c("eng", "本班", "听力"),
-      2 to c("chi", "本班"),
-      3 to c("math", "本班"),
-      4 to c("chem", "化学实验室", "实验"),
-      5 to c("bio", "本班"),
-      6 to c("phy", "302走班"),
-      7 to c("eng", "本班"),
-      8 to c("tech", "机房"),
-      9 to c("study", "本班"),
-      10 to c("chi", "本班"),
-      11 to c("chem", "本班"),
-      12 to c("study", "本班"),
-    ),
-    // 周三
-    3 to mapOf(
-      1 to c("chi", "本班", evenSub = "eng"),
-      2 to c("eng", "本班"),
-      3 to c("math", "本班", "带错题本"),
-      4 to c("bio", "生物实验室", "实验", evenSub = "psy"),
-      5 to c("phy", "302走班"),
-      6 to c("chi", "本班"),
-      7 to c("chem", "205走班"),
-      8 to c("pol", "本班"),
-      9 to c("study", "本班"),
-      10 to c("eng", "本班"),
-      11 to c("bio", "本班"),
-      12 to c("study", "本班"),
-    ),
-    // 周四
-    4 to mapOf(
-      1 to c("eng", "本班"),
-      2 to c("math", "本班"),
-      3 to c("phy", "302走班"),
-      4 to c("chi", "本班"),
-      5 to c("his", "本班"),
-      6 to c("chem", "205走班", "交作业"),
-      7 to c("pe", "操场"),
-      8 to c("eng", "本班"),
-      9 to c("math", "本班"),
-      10 to c("phy", "本班"),
-      11 to c("study", "本班"),
-      12 to c("study", "本班"),
-    ),
-    // 周五
-    5 to mapOf(
-      1 to c("chi", "本班", evenSub = "eng"),
-      2 to c("math", "本班"),
-      3 to c("chem", "205走班"),
-      4 to c("eng", "本班"),
-      5 to c("bio", "本班"),
-      6 to c("phy", "302走班"),
-      7 to c("geo", "401走班"),
-      8 to c("art", "艺术楼", evenSub = "tech"),
-      9 to c("study", "本班"),
-      10 to c("exam", "本班", "理综周测"),
-      11 to c("exam", "本班", "理综周测"),
-      12 to c("study", "本班"),
-    ),
-    // 周六（补课/自习）
-    6 to mapOf(
-      1 to c("eng", "本班"),
-      2 to c("exam", "本班", "数学周测"),
-      3 to c("exam", "本班", "数学周测"),
-      4 to c("chi", "本班"),
-      5 to c("phy", "302走班"),
-      6 to c("study", "本班"),
-      7 to c("study", "本班"),
-    ),
-  )
+  fun demoSchedule(includeSaturday: Boolean = true): Map<Int, Map<Int, CourseCell>> {
+    val base = mutableMapOf(
+      // 周一
+      1 to mapOf(
+        1 to c("chi", "本班", "背诵", evenSub = "eng"),
+        2 to c("math", "本班"),
+        3 to c("eng", "本班"),
+        4 to c("phy", "302走班", "带卷子"),
+        5 to c("chem", "205走班"),
+        6 to c("chi", "本班"),
+        7 to c("bio", "本班"),
+        8 to c("pe", "操场"),
+        9 to c("cls", "本班", "班会"),
+        10 to c("math", "本班", "自习答疑"),
+        11 to c("phy", "本班"),
+        12 to c("study", "本班"),
+      ),
+      // 周二
+      2 to mapOf(
+        1 to c("eng", "本班", "听力"),
+        2 to c("chi", "本班"),
+        3 to c("math", "本班"),
+        4 to c("chem", "化学实验室", "实验"),
+        5 to c("bio", "本班"),
+        6 to c("phy", "302走班"),
+        7 to c("eng", "本班"),
+        8 to c("tech", "机房"),
+        9 to c("study", "本班"),
+        10 to c("chi", "本班"),
+        11 to c("chem", "本班"),
+        12 to c("study", "本班"),
+      ),
+      // 周三
+      3 to mapOf(
+        1 to c("chi", "本班", evenSub = "eng"),
+        2 to c("eng", "本班"),
+        3 to c("math", "本班", "带错题本"),
+        4 to c("bio", "生物实验室", "实验", evenSub = "psy"),
+        5 to c("phy", "302走班"),
+        6 to c("chi", "本班"),
+        7 to c("chem", "205走班"),
+        8 to c("pol", "本班"),
+        9 to c("study", "本班"),
+        10 to c("eng", "本班"),
+        11 to c("bio", "本班"),
+        12 to c("study", "本班"),
+      ),
+      // 周四
+      4 to mapOf(
+        1 to c("eng", "本班"),
+        2 to c("math", "本班"),
+        3 to c("phy", "302走班"),
+        4 to c("chi", "本班"),
+        5 to c("his", "本班"),
+        6 to c("chem", "205走班", "交作业"),
+        7 to c("pe", "操场"),
+        8 to c("eng", "本班"),
+        9 to c("math", "本班"),
+        10 to c("phy", "本班"),
+        11 to c("study", "本班"),
+        12 to c("study", "本班"),
+      ),
+      // 周五
+      5 to mapOf(
+        1 to c("chi", "本班", evenSub = "eng"),
+        2 to c("math", "本班"),
+        3 to c("chem", "205走班"),
+        4 to c("eng", "本班"),
+        5 to c("bio", "本班"),
+        6 to c("phy", "302走班"),
+        7 to c("geo", "401走班"),
+        8 to c("art", "艺术楼", evenSub = "tech"),
+        9 to c("study", "本班"),
+        10 to c("exam", "本班", "理综周测"),
+        11 to c("exam", "本班", "理综周测"),
+        12 to c("study", "本班"),
+      ),
+    )
+    if (includeSaturday) {
+      base[6] = mapOf(
+        1 to c("eng", "本班"),
+        2 to c("exam", "本班", "数学周测"),
+        3 to c("exam", "本班", "数学周测"),
+        4 to c("chi", "本班"),
+        5 to c("phy", "302走班"),
+        6 to c("study", "本班"),
+        7 to c("study", "本班"),
+      )
+    }
+    return base
+  }
 
-  fun createDefaultState(nowMillis: Long = System.currentTimeMillis()): TimetableState {
+  fun createDefaultState(
+    nowMillis: Long = System.currentTimeMillis(),
+    onboardingCompleted: Boolean = true,
+  ): TimetableState {
     val clock = WatchTimeUtils.fromEpochMillis(nowMillis)
-    // 默认设定当前处于第 13 周，并在未来 ~53 天设一个示例倒计时
     val startEpoch = WatchTimeUtils.semesterStartForCurrentWeek(clock.epochDay, currentWeek = 13)
     val futureEpoch = clock.epochDay + 53
     val futureDate = WatchTimeUtils.dateFromEpochDay(futureEpoch)
     return TimetableState(
-      schemaVersion = 1,
+      schemaVersion = 2,
       subjects = defaultSubjects(),
       periods = standard12Periods(),
-      schedule = demoSchedule(),
-      weekDaysCount = 6,
+      schedule = demoSchedule(includeSaturday = true),
+      weekDaysCount = 5,
+      enableOddEvenWeek = false,
+      onboardingCompleted = onboardingCompleted,
       semesterStartEpochDay = startEpoch,
       tempOverrideEpochDay = null,
       tempOverrideTargetDayOfWeek = null,
@@ -186,4 +194,8 @@ object DefaultHighSchoolPresets {
       reminderConfig = ReminderConfig(enabled = false, leadMinutes = 2, doublePulse = false),
     )
   }
+
+  /** 全新安装无本地记录时进入引导页 */
+  fun createFirstLaunchState(nowMillis: Long = System.currentTimeMillis()): TimetableState =
+    createDefaultState(nowMillis = nowMillis, onboardingCompleted = false)
 }
