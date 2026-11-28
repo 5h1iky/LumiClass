@@ -1,0 +1,40 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+*/build/
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+
+# Local machine-specific configuration (DO NOT COMMIT)
+local.properties
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+google-services.json
+
+# IDE & Editor files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.kotlin/
+
+# Android Studio / Native / Profiling artifacts
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+*.log
+*.tmp
+*.bak
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini

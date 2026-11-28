@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Smoked warm obsidian watch card -->
+    <path
+        android:pathData="M30,24h48a8,8 0 0,1 8,8v44a8,8 0 0,1 -8,8h-48a8,8 0 0,1 -8,-8v-44a8,8 0 0,1 8,-8z"
+        android:strokeWidth="2.4"
+        android:strokeColor="#D97C68">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="86"
+                android:endY="84"
+                android:startX="22"
+                android:startY="24"
+                android:type="linear">
+                <item android:color="#26222B" android:offset="0.0" />
+                <item android:color="#141218" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Top sunset crimson-to-apricot-gold pill -->
+    <path android:pathData="M30,33h48a3,3 0 0,1 3,3v7a3,3 0 0,1 -3,3h-48a3,3 0 0,1 -3,-3v-7a3,3 0 0,1 3,-3z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="81"
+                android:endY="46"
+                android:startX="27"
+                android:startY="33"
+                android:type="linear">
+                <item android:color="#D93E6A" android:offset="0.0" />
+                <item android:color="#EC6E4C" android:offset="0.55" />
+                <item android:color="#F0A44B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Middle left violet-to-aqua aurora block -->
+    <path android:pathData="M30,51h21a3,3 0 0,1 3,3v9a3,3 0 0,1 -3,3h-21a3,3 0 0,1 -3,-3v-9a3,3 0 0,1 3,-3z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="66"
+                android:startX="27"
+                android:startY="51"
+                android:type="linear">
+                <item android:color="#D4459E" android:offset="0.0" />
+                <item android:color="#854EE8" android:offset="0.55" />
+                <item android:color="#38A5DC" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Middle right emerald-to-lime glow block -->
+    <path android:pathData="M61,51h17a3,3 0 0,1 3,3v9a3,3 0 0,1 -3,3h-17a3,3 0 0,1 -3,-3v-9a3,3 0 0,1 3,-3z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="81"
+                android:endY="66"
+                android:startX="58"
+                android:startY="51"
+                android:type="linear">
+                <item android:color="#14A37F" android:offset="0.0" />
+                <item android:color="#22B0B8" android:offset="0.5" />
+                <item android:color="#6EC256" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Bottom gold-to-rose luminous progress bar -->
+    <path android:pathData="M30,71h38a2.5,2.5 0 0,1 2.5,2.5v2a2.5,2.5 0 0,1 -2.5,2.5h-38a2.5,2.5 0 0,1 -2.5,-2.5v-2a2.5,2.5 0 0,1 2.5,-2.5z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="70"
+                android:endY="78"
+                android:startX="27"
+                android:startY="71"
+                android:type="linear">
+                <item android:color="#E3A336" android:offset="0.0" />
+                <item android:color="#E06B4F" android:offset="0.5" />
+                <item android:color="#CE4478" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
