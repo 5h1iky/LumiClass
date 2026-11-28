@@ -1,6 +1,8 @@
-# 腕上高课表 (Watch HS Timetable)
+# 腕上课表 (Watch HS Timetable)
 
 一款专为 **`372×430` 安卓智能手表** 设计的高中课程表应用，支持 **全局界面控件无损缩放** 与 **多尺寸方表/圆表自适应**，采用纯离线架构（零联网、零广告、零音频响铃权限），全面适配无物理返回键、无旋转表冠的全触屏手表操作习惯。
+
+> 可前往本仓库 [Releases](https://github.com/5h1iky/wanshang-gaokebiao/releases) 页面直接下载最新安装包（APK）。
 
 ---
 
