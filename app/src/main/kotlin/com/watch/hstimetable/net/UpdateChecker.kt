@@ -12,16 +12,16 @@ import kotlinx.serialization.json.jsonObject
 
 /**
  * GitHub Releases 检查更新服务（参考「腕上音符」UpdateChecker）：
- * - 拉取 https://api.github.com/repos/5h1iky/wanshang-gaokebiao/releases/latest
+ * - 拉取 https://api.github.com/repos/5h1iky/LumiClass/releases/latest
  * - 纯解析与语义化版本比对支持 JVM 单元测试，全部取值严格类型防御（绝不因限流/畸形 JSON 闪退）
  * - 隐私合规：仅发起公开只读 GET，不上传任何身份或设备信息
  */
 object UpdateChecker {
-  const val REPO_SLUG = "5h1iky/wanshang-gaokebiao"
+  const val REPO_SLUG = "5h1iky/LumiClass"
   const val REPO_URL = "https://github.com/$REPO_SLUG"
   const val RELEASES_PAGE = "$REPO_URL/releases"
   const val RELEASES_API = "https://api.github.com/repos/$REPO_SLUG/releases/latest"
-  private const val USER_AGENT = "wanshang-gaokebiao"
+  private const val USER_AGENT = "LumiClass"
 
   data class UpdateInfo(
     val version: String,

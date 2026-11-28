@@ -29,6 +29,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "WatchHSTimetable"
+rootProject.name = "LumiClass"
 
 include(":app")

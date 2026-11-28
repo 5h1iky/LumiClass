@@ -34,8 +34,8 @@ object AnnounceService {
   const val LEVEL_WARN = "warn"
   const val LEVEL_DANGER = "danger"
 
-  private const val REPO_SLUG = "5h1iky/wanshang-gaokebiao"
-  private const val USER_AGENT = "wanshang-gaokebiao"
+  private const val REPO_SLUG = "5h1iky/LumiClass"
+  private const val USER_AGENT = "LumiClass"
 
   enum class EndpointKind { PLAIN, GH_CONTENTS }
 

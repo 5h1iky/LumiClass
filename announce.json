@@ -1,5 +1,5 @@
 {
-  "_comment": "腕上课表 · 公告数据（App 启动与检查更新页自动读取本文件）。修改本文件并推送到 main 分支后，GitHub Contents API 通道会立即生效；jsDelivr 节点作为兜底。",
+  "_comment": "拾光课表 (LumiClass) · 公告数据（App 启动与检查更新页自动读取本文件）。修改本文件并推送到 main 分支后，GitHub Contents API 通道会立即生效；jsDelivr 节点作为兜底。",
   "_schema": {
     "id": "唯一标识，App 本地记 last_read_id，关闭后不再重复弹出同一条",
     "level": "info | warn | danger（决定公告弹窗标题色）",
@@ -12,8 +12,8 @@
   "enabled": true,
   "id": "2026-11-29-v1.1.0",
   "level": "info",
-  "title": "v1.1.0 重磅更新已发布",
-  "text": "本次更新带来手机原生大屏 UI、纯黑 OLED「极简黑白灰」主题模板、单双周独立开关（适配高一高二双休/高三单休）、5 步新手引导（含每节课作息时间当场核对微调）、同类课程自动同步教室与老师，以及全新公告与检查更新、关于作者页。覆盖安装保留原课表。",
-  "link": "https://github.com/5h1iky/wanshang-gaokebiao/releases/tag/v1.1.0",
+  "title": "拾光课表 (LumiClass) v1.1.0 已发布",
+  "text": "原「腕上课表」正式更名为「拾光课表 (LumiClass)」！本次带来手机原生大屏 UI、纯黑 OLED「极简黑白灰」主题模板、单双周独立开关、5 步新手引导（含作息核对微调）、同类课自动同步教室与老师，以及全新公告、检查更新与关于作者页。覆盖安装保留原课表。",
+  "link": "https://github.com/5h1iky/LumiClass/releases/tag/v1.1.0",
   "showUntil": 0
 }

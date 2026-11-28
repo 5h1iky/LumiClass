@@ -229,9 +229,9 @@ class TimetableEngineAndBackupTest {
         "enabled": true,
         "id": "2026-11-29-v1.1.0",
         "level": "warn",
-        "title": "v1.1.0 发布",
+        "title": "拾光课表 v1.1.0 发布",
         "text": "新增手机大屏与公告功能",
-        "link": "https://github.com/5h1iky/wanshang-gaokebiao/releases/tag/v1.1.0",
+        "link": "https://github.com/5h1iky/LumiClass/releases/tag/v1.1.0",
         "showUntil": 2000000000000
       }
     """.trimIndent()
@@ -242,7 +242,7 @@ class TimetableEngineAndBackupTest {
     assertNotNull(parsed)
     assertEquals("2026-11-29-v1.1.0", parsed!!.id)
     assertEquals(AnnounceService.LEVEL_WARN, parsed.level)
-    assertEquals("https://github.com/5h1iky/wanshang-gaokebiao/releases/tag/v1.1.0", parsed.link)
+    assertEquals("https://github.com/5h1iky/LumiClass/releases/tag/v1.1.0", parsed.link)
 
     // 已读与过期判定
     assertTrue(AnnounceService.shouldShow(parsed, lastReadId = "", nowMillis = 1700000000000L))
@@ -253,7 +253,7 @@ class TimetableEngineAndBackupTest {
     assertNull(AnnounceService.parse("""{"enabled":false,"id":"x","title":"t"}""", nowMillis = 1000L))
 
     // 外链白名单拦截非 https 及未知域名
-    assertEquals("", AnnounceService.safeLink("http://github.com/5h1iky/wanshang-gaokebiao"))
+    assertEquals("", AnnounceService.safeLink("http://github.com/5h1iky/LumiClass"))
     assertEquals("", AnnounceService.safeLink("javascript:alert(1)"))
     assertEquals("", AnnounceService.safeLink("https://evil.example.com/phish"))
     assertEquals("https://5h1iky.github.io/portfolio/", AnnounceService.safeLink("https://5h1iky.github.io/portfolio/"))
@@ -265,12 +265,12 @@ class TimetableEngineAndBackupTest {
     val releaseJson = """
       {
         "tag_name": "v1.1.0",
-        "name": "腕上课表 v1.1.0",
+        "name": "拾光课表 (LumiClass) v1.1.0",
         "body": "新增手机大屏 UI 与公告更新检查",
-        "html_url": "https://github.com/5h1iky/wanshang-gaokebiao/releases/tag/v1.1.0",
+        "html_url": "https://github.com/5h1iky/LumiClass/releases/tag/v1.1.0",
         "assets": [
-          {"name": "notes.txt", "browser_download_url": "https://github.com/5h1iky/wanshang-gaokebiao/releases/download/v1.1.0/notes.txt"},
-          {"name": "wanshang-kebiao-v1.1.0.apk", "browser_download_url": "https://github.com/5h1iky/wanshang-gaokebiao/releases/download/v1.1.0/wanshang-kebiao-v1.1.0.apk"}
+          {"name": "notes.txt", "browser_download_url": "https://github.com/5h1iky/LumiClass/releases/download/v1.1.0/notes.txt"},
+          {"name": "LumiClass-v1.1.0.apk", "browser_download_url": "https://github.com/5h1iky/LumiClass/releases/download/v1.1.0/LumiClass-v1.1.0.apk"}
         ]
       }
     """.trimIndent()
@@ -279,7 +279,7 @@ class TimetableEngineAndBackupTest {
     assertNotNull(info)
     assertEquals("1.1.0", info!!.version)
     assertEquals(
-      "https://github.com/5h1iky/wanshang-gaokebiao/releases/download/v1.1.0/wanshang-kebiao-v1.1.0.apk",
+      "https://github.com/5h1iky/LumiClass/releases/download/v1.1.0/LumiClass-v1.1.0.apk",
       info.apkUrl,
     )
 

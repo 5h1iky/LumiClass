@@ -86,7 +86,7 @@ fun PhoneMainShell(
       ) {
         Column {
           Text(
-            text = "腕上课表",
+            text = "拾光课表",
             color = WatchColors.TextPrimary,
             fontSize = 20.sp,
             fontWeight = FontWeight.ExtraBold,

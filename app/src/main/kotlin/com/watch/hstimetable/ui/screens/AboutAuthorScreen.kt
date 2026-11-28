@@ -39,11 +39,11 @@ import com.watch.hstimetable.ui.theme.WatchSlimScrollbar
 
 object AuthorLinks {
   const val GITHUB_HANDLE = "@5h1iky"
-  const val REPO_URL = "https://github.com/5h1iky/wanshang-gaokebiao"
+  const val REPO_URL = "https://github.com/5h1iky/LumiClass"
   const val GITHUB_PROFILE_URL = "https://github.com/5h1iky"
   const val PORTFOLIO_URL = "https://5h1iky.github.io/portfolio/"
   const val BILIBILI_URL = "https://space.bilibili.com/432122433"
-  const val LICENSE_URL = "https://github.com/5h1iky/wanshang-gaokebiao/blob/main/LICENSE"
+  const val LICENSE_URL = "https://github.com/5h1iky/LumiClass/blob/main/LICENSE"
 }
 
 @Composable
@@ -85,7 +85,7 @@ fun AboutAuthorScreen(
           ) {
             GradientIconBadge(
               icon = Icons.Rounded.Schedule,
-              contentDescription = "腕上课表",
+              contentDescription = "拾光课表",
               palette = brand,
               size = 34.dp,
               iconSize = 20.dp,
@@ -97,7 +97,7 @@ fun AboutAuthorScreen(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
               ) {
                 Text(
-                  text = "腕上课表",
+                  text = "拾光课表",
                   color = WatchColors.TextPrimary,
                   fontSize = 13.sp,
                   fontWeight = FontWeight.ExtraBold,
@@ -110,12 +110,12 @@ fun AboutAuthorScreen(
                 )
               }
               Text(
-                text = "手表 × 手机双端高中课程表 · 开源无广告",
+                text = "LumiClass · 手表 × 手机双端高中课程表",
                 color = WatchColors.TextSecondary,
                 fontSize = 8.5.sp,
               )
               Text(
-                text = "作者：${AuthorLinks.GITHUB_HANDLE}",
+                text = "作者：${AuthorLinks.GITHUB_HANDLE} · 开源无广告",
                 color = WatchColors.TextMuted,
                 fontSize = 8.2.sp,
               )
@@ -126,7 +126,7 @@ fun AboutAuthorScreen(
         AboutLinkCard(
           icon = Icons.Rounded.Code,
           title = "GitHub 开源仓库",
-          subtitle = "github.com/5h1iky/wanshang-gaokebiao",
+          subtitle = "github.com/5h1iky/LumiClass",
           paletteKey = "iris",
           onClick = { openExternalUrlSafe(context, AuthorLinks.REPO_URL, onShowToast) },
         )
