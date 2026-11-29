@@ -1,6 +1,7 @@
 package com.watch.hstimetable.domain
 
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 data class WatchClockInfo(
@@ -130,16 +131,17 @@ object WatchTimeUtils {
     val clamped = minuteOfDay.coerceIn(0, 24 * 60 - 1)
     val h = clamped / 60
     val m = clamped % 60
-    return "%02d:%02d".format(h, m)
+    return String.format(Locale.US, "%02d:%02d", h, m)
   }
 
-  fun formatClockTime(hour: Int, minute: Int): String = "%02d:%02d".format(hour, minute)
+  fun formatClockTime(hour: Int, minute: Int): String =
+    String.format(Locale.US, "%02d:%02d", hour, minute)
 
   fun formatMmSs(totalSeconds: Long): String {
     val safe = totalSeconds.coerceAtLeast(0L)
     val m = safe / 60L
     val s = safe % 60L
-    return "%02d:%02d".format(m, s)
+    return String.format(Locale.US, "%02d:%02d", m, s)
   }
 
   fun formatCountdownSmart(totalSeconds: Long): String {

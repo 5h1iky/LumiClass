@@ -1,5 +1,6 @@
 package com.watch.hstimetable.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,10 +38,12 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.watch.hstimetable.domain.DefaultHighSchoolPresets
+import com.watch.hstimetable.domain.PeriodScheduleHelper
 import com.watch.hstimetable.domain.WatchTimeUtils
 import com.watch.hstimetable.model.DisplayScaleConfig
 import com.watch.hstimetable.model.TimetableState
 import com.watch.hstimetable.ui.OnboardingResult
+import com.watch.hstimetable.ui.OnboardingScheduleAction
 import com.watch.hstimetable.ui.theme.AuroraWatchBackground
 import com.watch.hstimetable.ui.theme.GradientSubjectBadge
 import com.watch.hstimetable.ui.theme.LocalWatchTheme
@@ -73,12 +76,17 @@ fun OnboardingScreen(
   val theme = LocalWatchTheme.current
   val brand = theme.brandPaletteSpec
   val displayCfg = initialState.displayConfig
+  val hasExistingSchedule = remember { initialState.schedule.isNotEmpty() }
+  val initialWeekNum = remember {
+    val todayEpoch = WatchTimeUtils.fromEpochMillis(System.currentTimeMillis()).epochDay
+    WatchTimeUtils.computeWeekNumber(todayEpoch, initialState.semesterStartEpochDay).coerceIn(1, 30)
+  }
 
   var step by remember { mutableIntStateOf(0) }
   var selectedThemeId by remember { mutableStateOf(displayCfg.themeTemplateId) }
   var weekDays by remember { mutableIntStateOf(initialState.weekDaysCount.coerceIn(5, 7)) }
   var enableOddEven by remember { mutableStateOf(initialState.enableOddEvenWeek) }
-  var currentWeek by remember { mutableIntStateOf(1) }
+  var currentWeek by remember { mutableIntStateOf(initialWeekNum) }
 
   var useBoarding12 by remember { mutableStateOf(initialState.periods.size >= 10) }
   var draftPeriods by remember {
@@ -90,10 +98,18 @@ fun OnboardingScreen(
   var expandedPeriodId by remember { mutableIntStateOf(-1) }
   var cascadeShift by remember { mutableStateOf(true) }
 
-  var loadDemo by remember { mutableStateOf(true) }
-  var examEnabled by remember { mutableStateOf(true) }
-  var examTitle by remember { mutableStateOf("期末考") }
-  var reminderEnabled by remember { mutableStateOf(false) }
+  var scheduleAction by remember {
+    mutableStateOf(
+      if (hasExistingSchedule) OnboardingScheduleAction.KEEP_EXISTING else OnboardingScheduleAction.LOAD_DEMO,
+    )
+  }
+  var examEnabled by remember { mutableStateOf(initialState.examConfig.enabled) }
+  var examTitle by remember { mutableStateOf(initialState.examConfig.title.ifBlank { "期末考" }) }
+  var reminderEnabled by remember { mutableStateOf(initialState.reminderConfig.enabled) }
+
+  BackHandler(enabled = step > 0) {
+    step -= 1
+  }
 
   val totalSteps = 5
   val scrollState = rememberScrollState()
@@ -110,24 +126,13 @@ fun OnboardingScreen(
   val vGap = if (isPhoneLayout) 9.dp else 5.dp
 
   fun adjustDraftPeriod(periodId: Int, newStart: Int, newEnd: Int) {
-    val sorted = draftPeriods.sortedBy { it.startMinute }
-    val idx = sorted.indexOfFirst { it.id == periodId }
-    if (idx == -1) return
-    val old = sorted[idx]
-    val clampedStart = newStart.coerceIn(5 * 60, 23 * 60)
-    val clampedEnd = newEnd.coerceIn(clampedStart + 10, 23 * 60 + 50)
-    val deltaEnd = clampedEnd - old.endMinute
-    draftPeriods = sorted.mapIndexed { i, slot ->
-      when {
-        i == idx -> slot.copy(startMinute = clampedStart, endMinute = clampedEnd)
-        cascadeShift && i > idx -> {
-          val s = (slot.startMinute + deltaEnd).coerceIn(5 * 60, 23 * 60 + 40)
-          val e = (slot.endMinute + deltaEnd).coerceIn(s + 10, 23 * 60 + 55)
-          slot.copy(startMinute = s, endMinute = e)
-        }
-        else -> slot
-      }
-    }
+    draftPeriods = PeriodScheduleHelper.adjustPeriods(
+      periods = draftPeriods,
+      periodId = periodId,
+      newStartMinute = newStart,
+      newEndMinute = newEnd,
+      cascadeFollowing = cascadeShift,
+    )
   }
 
   AuroraWatchBackground(accentPaletteKey = "brand") {
@@ -208,7 +213,7 @@ fun OnboardingScreen(
                   fontSize = titleSize,
                   fontWeight = FontWeight.ExtraBold,
                 )
-                if (uiPct != 100 || fontPct != 100) {
+                if (uiPct != 100 || fontPct != 100 || displayCfg.safePaddingDp != 6) {
                   Text(
                     text = "恢复 100%",
                     color = brand.softTextColor,
@@ -217,7 +222,7 @@ fun OnboardingScreen(
                     modifier = Modifier
                       .clip(RoundedCornerShape(8.dp))
                       .clickable {
-                        onUpdateDisplayConfig { it.copy(uiScale = 1.0f, fontScale = 1.0f, safePaddingDp = 0) }
+                        onUpdateDisplayConfig { it.copy(uiScale = 1.0f, fontScale = 1.0f, safePaddingDp = 6) }
                       }
                       .padding(horizontal = 6.dp, vertical = 2.dp),
                   )
@@ -568,13 +573,8 @@ fun OnboardingScreen(
                       horizontalArrangement = Arrangement.SpaceBetween,
                       verticalAlignment = Alignment.CenterVertically,
                     ) {
-                      val slotTitle = if (slot.label == slot.section.displayName) {
-                        slot.label
-                      } else {
-                        "${slot.label} · ${slot.section.displayName}"
-                      }
                       Text(
-                        text = slotTitle,
+                        text = PeriodScheduleHelper.formatSlotTitle(slot),
                         color = WatchColors.TextPrimary,
                         fontSize = if (isPhoneLayout) 13.5.sp else 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -625,23 +625,32 @@ fun OnboardingScreen(
                 fontSize = bodySize,
                 fontWeight = FontWeight.SemiBold,
               )
+              if (hasExistingSchedule) {
+                WizardChip(
+                  label = "保留我现有的排课（推荐）",
+                  selected = scheduleAction == OnboardingScheduleAction.KEEP_EXISTING,
+                  isPhone = isPhoneLayout,
+                  modifier = Modifier.fillMaxWidth(),
+                  onClick = { scheduleAction = OnboardingScheduleAction.KEEP_EXISTING },
+                )
+              }
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 WizardChip(
                   label = "载入高中演示课表",
-                  selected = loadDemo,
+                  selected = scheduleAction == OnboardingScheduleAction.LOAD_DEMO,
                   isPhone = isPhoneLayout,
                   modifier = Modifier.weight(1f),
-                  onClick = { loadDemo = true },
+                  onClick = { scheduleAction = OnboardingScheduleAction.LOAD_DEMO },
                 )
                 WizardChip(
                   label = "从空白课表开始",
-                  selected = !loadDemo,
+                  selected = scheduleAction == OnboardingScheduleAction.START_EMPTY,
                   isPhone = isPhoneLayout,
                   modifier = Modifier.weight(1f),
-                  onClick = { loadDemo = false },
+                  onClick = { scheduleAction = OnboardingScheduleAction.START_EMPTY },
                 )
               }
 
@@ -768,7 +777,7 @@ fun OnboardingScreen(
                     enableOddEvenWeek = enableOddEven,
                     currentWeekNumber = currentWeek,
                     periods = draftPeriods,
-                    loadDemoCourses = loadDemo,
+                    scheduleAction = scheduleAction,
                     examEnabled = examEnabled,
                     examTitle = examTitle,
                     reminderEnabled = reminderEnabled,

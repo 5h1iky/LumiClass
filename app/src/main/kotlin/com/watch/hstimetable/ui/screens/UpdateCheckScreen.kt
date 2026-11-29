@@ -49,7 +49,7 @@ fun UpdateCheckScreen(
   currentVersion: String,
   announcement: AnnounceService.Announcement?,
   updateState: UpdateCheckUiState,
-  onCheckNow: () -> Unit,
+  onCheckNow: (force: Boolean) -> Unit,
   onShowToast: (String) -> Unit,
   onBack: () -> Unit,
 ) {
@@ -58,9 +58,9 @@ fun UpdateCheckScreen(
   val brand = theme.brandPaletteSpec
   val scrollState = rememberScrollState()
 
-  // 进入页面自动强制刷新一次公告与最新版本（对齐「腕上音符」UpdateActivity 体验）
+  // 进入页面自动检查一次（带冷却防校园网频繁消耗 API 配额），手动点刷新则强制检查
   LaunchedEffect(Unit) {
-    onCheckNow()
+    onCheckNow(false)
   }
 
   val latest = updateState.latestInfo
@@ -82,7 +82,7 @@ fun UpdateCheckScreen(
           .clip(shape)
           .background(WatchColors.PillBgBrush)
           .border(0.7.dp, WatchColors.GlassBorderHigh, shape)
-          .clickable(enabled = !updateState.isChecking, onClick = onCheckNow)
+          .clickable(enabled = !updateState.isChecking) { onCheckNow(true) }
           .padding(horizontal = 7.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
@@ -268,7 +268,11 @@ fun UpdateCheckScreen(
               contentAlignment = Alignment.Center,
             ) {
               Text(
-                text = if (hasNewer) "下载最新版 APK" else "打开 GitHub Releases 页面",
+                text = when {
+                  hasNewer && latest.apkUrl.isNotBlank() -> "下载最新版 APK"
+                  hasNewer -> "前往 Releases 查看新版"
+                  else -> "打开 GitHub Releases 页面"
+                },
                 color = if (hasNewer) theme.onBrandFill else WatchColors.TextPrimary,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.Bold,

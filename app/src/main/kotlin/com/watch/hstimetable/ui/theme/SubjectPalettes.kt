@@ -12,47 +12,87 @@ data class SubjectPalette(
   val endColor: Color,
   val softTextColor: Color,
 ) {
+  private val diagonalFull: Brush by lazy {
+    Brush.linearGradient(
+      colors = listOf(startColor, midColor, endColor),
+      start = Offset(0f, 0f),
+      end = Offset(150f, 150f),
+    )
+  }
+
+  private val horizontalFull: Brush by lazy {
+    Brush.horizontalGradient(colors = listOf(startColor, midColor, endColor))
+  }
+
+  private val cachedSubtleCardFill: Brush by lazy {
+    Brush.linearGradient(
+      colors = listOf(
+        startColor.copy(alpha = 0.24f),
+        midColor.copy(alpha = 0.10f),
+        endColor.copy(alpha = 0.20f),
+      ),
+      start = Offset(0f, 0f),
+      end = Offset(260f, 220f),
+    )
+  }
+
+  private val cachedSubtleBorder: Brush by lazy {
+    Brush.linearGradient(
+      colors = listOf(
+        startColor.copy(alpha = 0.72f),
+        midColor.copy(alpha = 0.72f * 0.52f),
+        endColor.copy(alpha = 0.72f * 0.90f),
+      ),
+      start = Offset(0f, 0f),
+      end = Offset(240f, 200f),
+    )
+  }
+
   /** 跨色相三段斜向流光渐变（非单一明暗变化） */
-  fun diagonalBrush(alpha: Float = 1f): Brush = Brush.linearGradient(
-    colors = listOf(
-      startColor.copy(alpha = alpha),
-      midColor.copy(alpha = alpha),
-      endColor.copy(alpha = alpha),
-    ),
-    start = Offset(0f, 0f),
-    end = Offset(150f, 150f),
-  )
+  fun diagonalBrush(alpha: Float = 1f): Brush = if (alpha >= 0.99f) {
+    diagonalFull
+  } else {
+    Brush.linearGradient(
+      colors = listOf(
+        startColor.copy(alpha = alpha),
+        midColor.copy(alpha = alpha),
+        endColor.copy(alpha = alpha),
+      ),
+      start = Offset(0f, 0f),
+      end = Offset(150f, 150f),
+    )
+  }
 
   /** 跨色相三段横向流光渐变 */
-  fun horizontalBrush(alpha: Float = 1f): Brush = Brush.horizontalGradient(
-    colors = listOf(
-      startColor.copy(alpha = alpha),
-      midColor.copy(alpha = alpha),
-      endColor.copy(alpha = alpha),
-    ),
-  )
+  fun horizontalBrush(alpha: Float = 1f): Brush = if (alpha >= 0.99f) {
+    horizontalFull
+  } else {
+    Brush.horizontalGradient(
+      colors = listOf(
+        startColor.copy(alpha = alpha),
+        midColor.copy(alpha = alpha),
+        endColor.copy(alpha = alpha),
+      ),
+    )
+  }
 
   /** 熏黑玻璃底上的柔和双色内晕 */
-  fun subtleCardFill(): Brush = Brush.linearGradient(
-    colors = listOf(
-      startColor.copy(alpha = 0.24f),
-      midColor.copy(alpha = 0.10f),
-      endColor.copy(alpha = 0.20f),
-    ),
-    start = Offset(0f, 0f),
-    end = Offset(260f, 220f),
-  )
+  fun subtleCardFill(): Brush = cachedSubtleCardFill
 
   /** 边缘彩色折射辉光描边 */
-  fun subtleBorderBrush(highAlpha: Float = 0.72f): Brush = Brush.linearGradient(
-    colors = listOf(
-      startColor.copy(alpha = highAlpha),
-      midColor.copy(alpha = highAlpha * 0.52f),
-      endColor.copy(alpha = highAlpha * 0.90f),
-    ),
-    start = Offset(0f, 0f),
-    end = Offset(240f, 200f),
-  )
+  fun subtleBorderBrush(highAlpha: Float = 0.72f): Brush = if (highAlpha == 0.72f) {
+    cachedSubtleBorder
+  } else {
+    Brush.linearGradient(
+      colors = listOf(
+        startColor.copy(alpha = highAlpha),
+        midColor.copy(alpha = highAlpha * 0.52f),
+        endColor.copy(alpha = highAlpha * 0.90f),
+      ),
+      start = Offset(0f, 0f),
+      end = Offset(240f, 200f),
+    )
+  }
 }
 
 object SubjectPalettes {

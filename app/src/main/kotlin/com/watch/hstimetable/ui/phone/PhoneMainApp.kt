@@ -41,6 +41,7 @@ import com.watch.hstimetable.ui.SubScreenRoute
 import com.watch.hstimetable.ui.theme.AuroraWatchBackground
 import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.WatchColors
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 private data class PhoneNavItem(val label: String, val icon: ImageVector)
@@ -56,6 +57,8 @@ private val PHONE_NAV_ITEMS = listOf(
 fun PhoneMainShell(
   state: TimetableState,
   snapshot: LiveDashboardSnapshot,
+  minuteStartMillis: Long,
+  nowMillisFlow: StateFlow<Long>,
   versionName: String,
   hasAnnouncement: Boolean,
   onOpenRoute: (SubScreenRoute) -> Unit,
@@ -133,6 +136,8 @@ fun PhoneMainShell(
           0 -> PhoneNowPage(
             state = state,
             snapshot = snapshot,
+            minuteStartMillis = minuteStartMillis,
+            nowMillisFlow = nowMillisFlow,
             onOpenEditor = { dow, pid -> onOpenRoute(SubScreenRoute.CourseEditor(dow, pid)) },
             onJumpToDaily = { scope.launch { pagerState.animateScrollToPage(1) } },
             onOpenRoute = onOpenRoute,

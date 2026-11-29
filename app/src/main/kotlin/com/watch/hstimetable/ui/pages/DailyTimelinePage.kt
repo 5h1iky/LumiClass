@@ -8,17 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -35,41 +32,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.watch.hstimetable.domain.DailyTimelineRow
 import com.watch.hstimetable.domain.LiveDashboardSnapshot
+import com.watch.hstimetable.domain.PeriodScheduleHelper
 import com.watch.hstimetable.domain.SlotProgressState
-import com.watch.hstimetable.domain.TimetableStatusEngine
 import com.watch.hstimetable.domain.WatchTimeUtils
-import com.watch.hstimetable.model.DaySection
-import com.watch.hstimetable.model.PeriodSlot
 import com.watch.hstimetable.model.TimetableState
 import com.watch.hstimetable.ui.theme.GradientSubjectBadge
 import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.LuminousProgressBar
-import com.watch.hstimetable.ui.theme.SubjectPalettes
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimLazyScrollbar
-
-private sealed interface DailyRowItem {
-  data class Header(val section: DaySection) : DailyRowItem
-  data class SlotRow(
-    val period: PeriodSlot,
-    val subjectShort: String?,
-    val subjectFull: String?,
-    val paletteKey: String?,
-    val room: String,
-    val noteTag: String,
-    val isEvenVariant: Boolean,
-    val progressState: SlotProgressState,
-    val progressFraction: Float,
-  ) : DailyRowItem
-}
 
 @Composable
 fun DailyTimelinePage(
@@ -77,76 +56,32 @@ fun DailyTimelinePage(
   snapshot: LiveDashboardSnapshot,
   onEditCell: (dayOfWeek: Int, periodId: Int) -> Unit,
 ) {
+  val theme = LocalWatchTheme.current
+  val maxDays = state.weekDaysCount.coerceIn(5, 7)
   val todayActualDow = snapshot.clock.dayOfWeek
-  var selectedDow by remember(snapshot.effectiveDayOfWeek) {
-    mutableIntStateOf(snapshot.effectiveDayOfWeek)
+  val isTodayRestDay = !snapshot.isTempSwapped && snapshot.effectiveDayOfWeek > maxDays
+  val defaultDow = if (snapshot.isTempSwapped) {
+    snapshot.effectiveDayOfWeek.coerceIn(1, 7)
+  } else {
+    snapshot.effectiveDayOfWeek.coerceIn(1, maxDays)
   }
-  val isViewingToday = selectedDow == snapshot.effectiveDayOfWeek
+
+  var selectedDow by remember(snapshot.effectiveDayOfWeek, maxDays, snapshot.isTempSwapped) {
+    mutableIntStateOf(defaultDow)
+  }
+  val isViewingToday = !isTodayRestDay && selectedDow == snapshot.effectiveDayOfWeek
   val isEvenWeek = snapshot.isEvenWeek
   val currentMin = if (isViewingToday) snapshot.clock.minuteOfDay else null
 
-  val resolvedByPeriod = remember(state, selectedDow, isEvenWeek, currentMin) {
-    TimetableStatusEngine.resolveDayEntries(state, selectedDow, isEvenWeek, currentMin)
-      .associateBy { it.period.id }
-  }
-
-  val sortedPeriods = remember(state.periods) {
-    state.periods.sortedBy { it.startMinute }
-  }
-
-  val rows = remember(sortedPeriods, resolvedByPeriod, currentMin) {
-    buildList {
-      var lastSection: DaySection? = null
-      for (period in sortedPeriods) {
-        if (period.section != lastSection) {
-          add(DailyRowItem.Header(period.section))
-          lastSection = period.section
-        }
-        val entry = resolvedByPeriod[period.id]
-        if (entry != null) {
-          add(
-            DailyRowItem.SlotRow(
-              period = period,
-              subjectShort = entry.subject.shortName,
-              subjectFull = entry.subject.fullName,
-              paletteKey = entry.subject.paletteKey,
-              room = entry.room,
-              noteTag = entry.noteTag,
-              isEvenVariant = entry.isEvenWeekVariant,
-              progressState = entry.progressState,
-              progressFraction = entry.progressFraction,
-            ),
-          )
-        } else {
-          val slotState = when {
-            currentMin == null -> SlotProgressState.UPCOMING
-            currentMin >= period.endMinute -> SlotProgressState.FINISHED
-            currentMin >= period.startMinute -> SlotProgressState.ONGOING
-            else -> SlotProgressState.UPCOMING
-          }
-          add(
-            DailyRowItem.SlotRow(
-              period = period,
-              subjectShort = null,
-              subjectFull = null,
-              paletteKey = null,
-              room = "",
-              noteTag = "",
-              isEvenVariant = false,
-              progressState = slotState,
-              progressFraction = 0f,
-            ),
-          )
-        }
-      }
-    }
+  val rows = remember(state, selectedDow, isEvenWeek, currentMin) {
+    PeriodScheduleHelper.buildDailyRows(state, selectedDow, isEvenWeek, currentMin)
   }
 
   val listState = rememberLazyListState()
   LaunchedEffect(selectedDow) {
     if (isViewingToday) {
       val focusIdx = rows.indexOfFirst {
-        it is DailyRowItem.SlotRow && it.progressState != SlotProgressState.FINISHED
+        it is DailyTimelineRow.SlotRow && it.progressState != SlotProgressState.FINISHED
       }
       if (focusIdx > 0) {
         listState.scrollToItem((focusIdx - 1).coerceAtLeast(0))
@@ -172,11 +107,10 @@ fun DailyTimelinePage(
       DayArrowButton(
         isNext = false,
         onClick = {
-          selectedDow = if (selectedDow <= 1) state.weekDaysCount else selectedDow - 1
+          selectedDow = if (selectedDow <= 1) maxDays else (selectedDow - 1).coerceIn(1, maxDays)
         },
       )
 
-      val theme = LocalWatchTheme.current
       val brand = theme.brandPaletteSpec
       val titleText = buildString {
         append(WatchTimeUtils.dayOfWeekShort(selectedDow))
@@ -204,7 +138,7 @@ fun DailyTimelinePage(
             brush = if (isViewingToday) brand.subtleBorderBrush(0.75f) else WatchColors.GlassBorderBrush,
             shape = RoundedCornerShape(10.dp),
           )
-          .clickable { selectedDow = snapshot.effectiveDayOfWeek }
+          .clickable { selectedDow = defaultDow }
           .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center,
       ) {
@@ -225,23 +159,41 @@ fun DailyTimelinePage(
       DayArrowButton(
         isNext = true,
         onClick = {
-          selectedDow = if (selectedDow >= state.weekDaysCount) 1 else selectedDow + 1
+          selectedDow = if (selectedDow >= maxDays) 1 else selectedDow + 1
         },
       )
     }
 
     if (snapshot.isTempSwapped && selectedDow == snapshot.effectiveDayOfWeek && selectedDow != todayActualDow) {
+      val amber = theme.paletteFor("amber")
       Box(
         modifier = Modifier
           .fillMaxWidth()
           .padding(bottom = 3.dp)
           .clip(RoundedCornerShape(8.dp))
-          .background(SubjectPalettes.of("amber").subtleCardFill())
+          .background(if (theme.isMonochrome) theme.pillBgBrush else amber.subtleCardFill())
           .padding(horizontal = 8.dp, vertical = 3.dp),
       ) {
         Text(
           text = "调休生效中：今日按${WatchTimeUtils.dayOfWeekShort(selectedDow)}课表上课",
-          color = SubjectPalettes.of("amber").softTextColor,
+          color = amber.softTextColor,
+          fontSize = 8.5.sp,
+          fontWeight = FontWeight.SemiBold,
+        )
+      }
+    } else if (isTodayRestDay) {
+      val slate = theme.paletteFor("slate")
+      Box(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(bottom = 3.dp)
+          .clip(RoundedCornerShape(8.dp))
+          .background(if (theme.isMonochrome) theme.pillBgBrush else slate.subtleCardFill())
+          .padding(horizontal = 8.dp, vertical = 3.dp),
+      ) {
+        Text(
+          text = "今日休息（${WatchTimeUtils.dayOfWeekShort(todayActualDow)}）· 预览${WatchTimeUtils.dayOfWeekShort(selectedDow)}",
+          color = slate.softTextColor,
           fontSize = 8.5.sp,
           fontWeight = FontWeight.SemiBold,
         )
@@ -259,15 +211,10 @@ fun DailyTimelinePage(
       ) {
         items(
           items = rows,
-          key = { row ->
-            when (row) {
-              is DailyRowItem.Header -> "h_${row.section.name}"
-              is DailyRowItem.SlotRow -> "s_${selectedDow}_${row.period.id}"
-            }
-          },
+          key = { it.stableKey },
         ) { row ->
           when (row) {
-            is DailyRowItem.Header -> {
+            is DailyTimelineRow.Header -> {
               Text(
                 text = row.section.displayName,
                 color = WatchColors.TextMuted,
@@ -276,7 +223,7 @@ fun DailyTimelinePage(
                 modifier = Modifier.padding(start = 2.dp, top = 3.dp),
               )
             }
-            is DailyRowItem.SlotRow -> {
+            is DailyTimelineRow.SlotRow -> {
               DailySlotCard(
                 row = row,
                 onClick = { onEditCell(selectedDow, row.period.id) },
@@ -316,10 +263,11 @@ private fun DayArrowButton(isNext: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun DailySlotCard(
-  row: DailyRowItem.SlotRow,
+  row: DailyTimelineRow.SlotRow,
   onClick: () -> Unit,
 ) {
-  val palette = row.paletteKey?.let { SubjectPalettes.of(it) }
+  val theme = LocalWatchTheme.current
+  val palette = row.paletteKey?.let { theme.paletteFor(it) }
   val isFinished = row.progressState == SlotProgressState.FINISHED
   val isOngoing = row.progressState == SlotProgressState.ONGOING
 

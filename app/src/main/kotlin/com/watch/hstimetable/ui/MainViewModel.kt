@@ -7,6 +7,7 @@ import com.watch.hstimetable.BuildConfig
 import com.watch.hstimetable.data.TimetableJsonCodec
 import com.watch.hstimetable.data.TimetableRepository
 import com.watch.hstimetable.domain.DefaultHighSchoolPresets
+import com.watch.hstimetable.domain.PeriodScheduleHelper
 import com.watch.hstimetable.domain.WatchTimeUtils
 import com.watch.hstimetable.model.CourseCell
 import com.watch.hstimetable.model.DaySection
@@ -23,13 +24,21 @@ import com.watch.hstimetable.net.AnnounceStore
 import com.watch.hstimetable.net.UpdateChecker
 import com.watch.hstimetable.reminder.ClassReminderScheduler
 import com.watch.hstimetable.reminder.VibrationHelper
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 sealed interface SubScreenRoute {
@@ -52,16 +61,27 @@ data class UpdateCheckUiState(
   val latestInfo: UpdateChecker.UpdateInfo? = null,
 )
 
+enum class OnboardingScheduleAction {
+  KEEP_EXISTING,
+  LOAD_DEMO,
+  START_EMPTY,
+}
+
 data class OnboardingResult(
   val themeTemplateId: String,
   val weekDaysCount: Int,
   val enableOddEvenWeek: Boolean,
   val currentWeekNumber: Int,
   val periods: List<PeriodSlot>,
-  val loadDemoCourses: Boolean,
+  val scheduleAction: OnboardingScheduleAction,
   val examEnabled: Boolean,
   val examTitle: String,
   val reminderEnabled: Boolean,
+)
+
+private data class PersistRequest(
+  val state: TimetableState,
+  val syncAlarm: Boolean,
 )
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -71,14 +91,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val _state = MutableStateFlow(repository.load())
   val state: StateFlow<TimetableState> = _state.asStateFlow()
 
-  private val _nowMillis = MutableStateFlow(System.currentTimeMillis())
-  val nowMillis: StateFlow<Long> = _nowMillis.asStateFlow()
+  @Volatile
+  private var lastPersistedState: TimetableState = _state.value
+
+  private val persistChannel = Channel<PersistRequest>(Channel.CONFLATED)
+
+  /**
+   * 生命周期感知的秒级时钟流：仅当页面处于前台订阅时按整秒对齐跳动，
+   * 退入后台 5 秒自动休眠停止唤醒 CPU，大幅降低手表待机功耗。
+   */
+  val nowMillis: StateFlow<Long> = flow {
+    while (true) {
+      val now = System.currentTimeMillis()
+      emit(now)
+      val waitMs = (1_000L - (now % 1_000L)).coerceIn(200L, 1_000L)
+      delay(waitMs)
+    }
+  }.stateIn(
+    scope = viewModelScope,
+    started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+    initialValue = System.currentTimeMillis(),
+  )
+
+  /**
+   * 分钟级时钟流：供顶栏、今日时间流、全周总览与设置页使用，
+   * 避免非倒计时页面每秒无意义全树重组。
+   */
+  val minuteEpoch: StateFlow<Long> = nowMillis
+    .map { it / 60_000L }
+    .distinctUntilChanged()
+    .stateIn(
+      scope = viewModelScope,
+      started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 5_000L),
+      initialValue = System.currentTimeMillis() / 60_000L,
+    )
 
   private val _backStack = MutableStateFlow<List<SubScreenRoute>>(emptyList())
   val backStack: StateFlow<List<SubScreenRoute>> = _backStack.asStateFlow()
 
   private val _toastMessage = MutableStateFlow<String?>(null)
   val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+  private var toastJob: Job? = null
+  private var lastUpdateCheckElapsedMs: Long = 0L
+  private val customSubjectSeq = AtomicLong(0L)
 
   val currentVersionName: String = BuildConfig.VERSION_NAME
 
@@ -96,15 +152,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val updateState: StateFlow<UpdateCheckUiState> = _updateState.asStateFlow()
 
   init {
-    ClassReminderScheduler.sync(appContext, _state.value)
-    viewModelScope.launch {
-      while (isActive) {
-        delay(1_000L)
-        _nowMillis.value = System.currentTimeMillis()
+    // 后台串行落盘与闹钟同步，彻底消除主线程磁盘 I/O 卡顿并避免并发写竞态
+    viewModelScope.launch(Dispatchers.IO) {
+      ClassReminderScheduler.sync(appContext, _state.value)
+      for (req in persistChannel) {
+        repository.save(req.state)
+        lastPersistedState = req.state
+        if (req.syncAlarm) {
+          ClassReminderScheduler.sync(appContext, req.state, System.currentTimeMillis())
+        }
       }
     }
     // 启动静默拉取一次公告（离线或失败自动静默）
     refreshAnnouncementOnLaunch()
+  }
+
+  override fun onCleared() {
+    val latest = _state.value
+    if (latest != lastPersistedState) {
+      repository.save(latest)
+      lastPersistedState = latest
+    }
+    persistChannel.close()
+    super.onCleared()
   }
 
   private fun refreshAnnouncementOnLaunch() {
@@ -125,14 +195,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     _pendingAnnouncement.value = null
   }
 
-  fun checkUpdatesAndAnnouncement() {
+  fun checkUpdatesAndAnnouncement(force: Boolean = true) {
     if (_updateState.value.isChecking) return
+    val nowMs = System.currentTimeMillis()
+    if (!force && _updateState.value.hasChecked && (nowMs - lastUpdateCheckElapsedMs) < UPDATE_COOLDOWN_MS) {
+      return
+    }
     _updateState.update { it.copy(isChecking = true) }
     viewModelScope.launch {
-      val announceDeferred = async { AnnounceStore.refresh(appContext, force = true) }
+      val announceDeferred = async { AnnounceStore.refresh(appContext, force = force) }
       val releaseDeferred = async { UpdateChecker.fetchLatest() }
       val latestAnnounce = announceDeferred.await()
       val latestRelease = releaseDeferred.await()
+      lastUpdateCheckElapsedMs = System.currentTimeMillis()
       _currentAnnouncement.value = latestAnnounce
       _updateState.value = UpdateCheckUiState(
         isChecking = false,
@@ -143,7 +218,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun openSubScreen(route: SubScreenRoute) {
-    _backStack.update { it + route }
+    _backStack.update { stack ->
+      if (stack.lastOrNull() == route) stack else stack + route
+    }
   }
 
   fun popSubScreen() {
@@ -155,12 +232,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun showToast(message: String) {
+    toastJob?.cancel()
     _toastMessage.value = message
-    viewModelScope.launch {
+    toastJob = viewModelScope.launch {
       delay(2_200L)
-      if (_toastMessage.value == message) {
-        _toastMessage.value = null
-      }
+      _toastMessage.value = null
     }
   }
 
@@ -170,34 +246,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   ) {
     val updated = transform(_state.value)
     _state.value = updated
-    repository.save(updated)
-    if (syncAlarm) {
-      ClassReminderScheduler.sync(appContext, updated, _nowMillis.value)
-    }
+    persistChannel.trySend(PersistRequest(state = updated, syncAlarm = syncAlarm))
   }
 
   fun completeOnboarding(result: OnboardingResult) {
-    val todayEpoch = WatchTimeUtils.fromEpochMillis(_nowMillis.value).epochDay
+    val todayEpoch = WatchTimeUtils.fromEpochMillis(System.currentTimeMillis()).epochDay
     val startEpoch = WatchTimeUtils.semesterStartForCurrentWeek(todayEpoch, result.currentWeekNumber)
     val periods = result.periods.ifEmpty { DefaultHighSchoolPresets.standard12Periods() }
       .sortedBy { it.startMinute }
     val validPeriodIds = periods.map { it.id }.toSet()
-    val schedule = if (result.loadDemoCourses) {
-      DefaultHighSchoolPresets.demoSchedule(includeSaturday = result.weekDaysCount >= 6)
-        .mapValues { (_, dayMap) -> dayMap.filterKeys { it in validPeriodIds } }
-        .filterValues { it.isNotEmpty() }
-    } else {
-      emptyMap()
-    }
 
     mutateState { st ->
+      val nextSchedule = when (result.scheduleAction) {
+        OnboardingScheduleAction.KEEP_EXISTING -> st.schedule
+        OnboardingScheduleAction.LOAD_DEMO -> DefaultHighSchoolPresets
+          .demoSchedule(includeSaturday = result.weekDaysCount >= 6)
+          .mapValues { (_, dayMap) -> dayMap.filterKeys { it in validPeriodIds } }
+          .filterValues { it.isNotEmpty() }
+        OnboardingScheduleAction.START_EMPTY -> emptyMap()
+      }
       st.copy(
         onboardingCompleted = true,
         weekDaysCount = result.weekDaysCount.coerceIn(5, 7),
         enableOddEvenWeek = result.enableOddEvenWeek,
         semesterStartEpochDay = startEpoch,
         periods = periods,
-        schedule = schedule,
+        schedule = nextSchedule,
         tempOverrideEpochDay = null,
         tempOverrideTargetDayOfWeek = null,
         displayConfig = st.displayConfig.copy(themeTemplateId = result.themeTemplateId),
@@ -274,23 +348,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setCourseCell(dayOfWeek: Int, periodId: Int, cell: CourseCell?) {
     val curState = _state.value
-    val prevCell = curState.schedule[dayOfWeek]?.get(periodId)
-    val shouldHintSync = cell != null && curState.autoSyncSubjectMeta && (
-      cell.room.isNotBlank() ||
-        cell.teacher.isNotBlank() ||
-        (prevCell != null && prevCell.primarySubjectId == cell.primarySubjectId && (prevCell.room.isNotBlank() || prevCell.teacher.isNotBlank()))
-      )
-    val subjectName = cell?.let { curState.subjectById(it.primarySubjectId)?.fullName }
-    mutateState { st ->
-      st.applyCourseCellEdit(
-        dayOfWeek = dayOfWeek,
-        periodId = periodId,
-        cell = cell,
-        syncSameSubject = st.autoSyncSubjectMeta,
-      )
-    }
-    if (shouldHintSync && !subjectName.isNullOrBlank()) {
-      showToast("已同步全周「$subjectName」教室与老师")
+    val editResult = curState.applyCourseCellEditDetailed(
+      dayOfWeek = dayOfWeek,
+      periodId = periodId,
+      cell = cell,
+      syncSameSubject = curState.autoSyncSubjectMeta,
+    )
+    mutateState { editResult.state }
+    if (editResult.syncedMeta && cell != null) {
+      val subjectName = editResult.state.subjectById(cell.primarySubjectId)?.fullName
+      if (!subjectName.isNullOrBlank()) {
+        val hint = if (editResult.syncedOtherCells > 0) {
+          "已同步全周「$subjectName」教室与老师（共 ${editResult.syncedOtherCells + 1} 节）"
+        } else {
+          "已更新「$subjectName」默认教室与老师"
+        }
+        showToast(hint)
+      }
     }
   }
 
@@ -304,8 +378,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val cleanFull = fullName.trim()
     val cleanShort = shortName.trim().ifBlank { cleanFull.take(1) }
     if (cleanFull.isBlank() || cleanShort.isBlank()) return null
+    val seq = customSubjectSeq.incrementAndGet()
     val item = SubjectItem(
-      id = "custom_${System.currentTimeMillis()}",
+      id = "custom_${System.currentTimeMillis()}_$seq",
       shortName = cleanShort.take(2),
       fullName = cleanFull.take(8),
       paletteKey = paletteKey,
@@ -319,8 +394,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     return item
   }
 
+  fun deleteCustomSubject(subjectId: String) {
+    if (!subjectId.startsWith("custom_")) return
+    val target = _state.value.subjectById(subjectId) ?: return
+    if (_state.value.subjects.size <= 1) return
+    mutateState { st ->
+      val nextSchedule = st.schedule.mapValues { (_, dayMap) ->
+        dayMap.filterValues { it.primarySubjectId != subjectId }
+          .mapValues { (_, cell) ->
+            if (cell.evenWeekSubjectId == subjectId) {
+              cell.copy(evenWeekSubjectId = null, splitOddEven = false)
+            } else cell
+          }
+      }.filterValues { it.isNotEmpty() }
+      st.copy(
+        subjects = st.subjects.filterNot { it.id == subjectId },
+        schedule = nextSchedule,
+      )
+    }
+    showToast("已删除自定义科目：${target.fullName}")
+  }
+
   fun setTempSwap(targetDayOfWeek: Int?) {
-    val todayEpoch = WatchTimeUtils.fromEpochMillis(_nowMillis.value).epochDay
+    val todayEpoch = WatchTimeUtils.fromEpochMillis(System.currentTimeMillis()).epochDay
     mutateState { st ->
       if (targetDayOfWeek == null) {
         st.copy(tempOverrideEpochDay = null, tempOverrideTargetDayOfWeek = null)
@@ -342,25 +438,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     cascadeFollowing: Boolean,
   ) {
     mutateState { st ->
-      val sorted = st.periods.sortedBy { it.startMinute }
-      val idx = sorted.indexOfFirst { it.id == periodId }
-      if (idx == -1) return@mutateState st
-      val old = sorted[idx]
-      val clampedStart = newStartMinute.coerceIn(5 * 60, 23 * 60)
-      val clampedEnd = newEndMinute.coerceIn(clampedStart + 10, 23 * 60 + 50)
-      val deltaEnd = clampedEnd - old.endMinute
-      val updated = sorted.mapIndexed { i, slot ->
-        when {
-          i == idx -> slot.copy(startMinute = clampedStart, endMinute = clampedEnd)
-          cascadeFollowing && i > idx -> {
-            val s = (slot.startMinute + deltaEnd).coerceIn(5 * 60, 23 * 60 + 40)
-            val e = (slot.endMinute + deltaEnd).coerceIn(s + 10, 23 * 60 + 55)
-            slot.copy(startMinute = s, endMinute = e)
-          }
-          else -> slot
-        }
-      }
-      st.copy(periods = updated)
+      st.copy(
+        periods = PeriodScheduleHelper.adjustPeriods(
+          periods = st.periods,
+          periodId = periodId,
+          newStartMinute = newStartMinute,
+          newEndMinute = newEndMinute,
+          cascadeFollowing = cascadeFollowing,
+        ),
+      )
     }
   }
 
@@ -369,15 +455,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       val maxId = (st.periods.maxOfOrNull { it.id } ?: 0) + 1
       val lastInSection = st.periods.filter { it.section == section }.maxByOrNull { it.endMinute }
         ?: st.periods.maxByOrNull { it.endMinute }
-      val start = ((lastInSection?.endMinute ?: (8 * 60)) + 10).coerceAtMost(23 * 60)
-      val end = (start + 45).coerceAtMost(23 * 60 + 50)
-      val countInSection = st.periods.count { it.section == section } + 1
-      val (label, shortTag) = when (section) {
-        DaySection.MORNING_READ -> "早读$countInSection" to "早$countInSection"
-        DaySection.MORNING -> "上午$countInSection" to "上$countInSection"
-        DaySection.AFTERNOON -> "下午$countInSection" to "下$countInSection"
-        DaySection.EVENING -> "晚$countInSection" to "晚$countInSection"
-      }
+      val start = ((lastInSection?.endMinute ?: (8 * 60)) + 10).coerceAtMost(PeriodScheduleHelper.MAX_START_MINUTE)
+      val end = (start + 45).coerceAtMost(PeriodScheduleHelper.MAX_END_MINUTE)
+      val (label, shortTag) = PeriodScheduleHelper.nextAvailableLabel(st.periods, section)
       val nextSlot = PeriodSlot(
         id = maxId,
         label = label,
@@ -413,7 +493,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setCurrentWeekNumber(weekNumber: Int) {
-    val todayEpoch = WatchTimeUtils.fromEpochMillis(_nowMillis.value).epochDay
+    val todayEpoch = WatchTimeUtils.fromEpochMillis(System.currentTimeMillis()).epochDay
     val startEpoch = WatchTimeUtils.semesterStartForCurrentWeek(todayEpoch, weekNumber)
     mutateState { st ->
       st.copy(semesterStartEpochDay = startEpoch)
@@ -475,10 +555,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun restoreDemoSchedule() {
     val cur = _state.value
-    val fresh = DefaultHighSchoolPresets.createDefaultState(_nowMillis.value, onboardingCompleted = true).copy(
+    val fresh = DefaultHighSchoolPresets.createDefaultState(
+      nowMillis = System.currentTimeMillis(),
+      onboardingCompleted = true,
+    ).copy(
       weekDaysCount = cur.weekDaysCount,
       enableOddEvenWeek = cur.enableOddEvenWeek,
+      autoSyncSubjectMeta = cur.autoSyncSubjectMeta,
       displayConfig = cur.displayConfig,
+      examConfig = cur.examConfig,
+      reminderConfig = cur.reminderConfig,
       schedule = DefaultHighSchoolPresets.demoSchedule(includeSaturday = cur.weekDaysCount >= 6),
     )
     mutateState { fresh }
@@ -494,5 +580,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       )
     }
     showToast("已清空全部排课")
+  }
+
+  companion object {
+    private const val UPDATE_COOLDOWN_MS = 15_000L
   }
 }

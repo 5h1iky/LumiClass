@@ -60,15 +60,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.watch.hstimetable.domain.DailyTimelineRow
 import com.watch.hstimetable.domain.LiveDashboardSnapshot
 import com.watch.hstimetable.domain.LivePhase
+import com.watch.hstimetable.domain.PeriodScheduleHelper
 import com.watch.hstimetable.domain.ResolvedCourseEntry
 import com.watch.hstimetable.domain.SlotProgressState
 import com.watch.hstimetable.domain.TimetableStatusEngine
 import com.watch.hstimetable.domain.WatchTimeUtils
-import com.watch.hstimetable.model.DaySection
 import com.watch.hstimetable.model.LayoutMode
-import com.watch.hstimetable.model.PeriodSlot
 import com.watch.hstimetable.model.TimetableState
 import com.watch.hstimetable.ui.SubScreenRoute
 import com.watch.hstimetable.ui.screens.ThemePreviewCard
@@ -81,6 +82,7 @@ import com.watch.hstimetable.ui.theme.ThemeTemplateRegistry
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchTogglePill
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.StateFlow
 
 // ==========================================
 // 1. 手机原生大屏 · 此刻看板
@@ -89,6 +91,8 @@ import kotlin.math.roundToInt
 fun PhoneNowPage(
   state: TimetableState,
   snapshot: LiveDashboardSnapshot,
+  minuteStartMillis: Long,
+  nowMillisFlow: StateFlow<Long>,
   onOpenEditor: (dayOfWeek: Int, periodId: Int) -> Unit,
   onJumpToDaily: () -> Unit,
   onOpenRoute: (SubScreenRoute) -> Unit,
@@ -152,189 +156,24 @@ fun PhoneNowPage(
       }
     }
 
-    // 核心大主卡
+    // 核心大主卡（秒级倒计时仅在 InClass / BreakTime 卡片局部订阅）
     when (val phase = snapshot.phase) {
       is LivePhase.InClass -> {
-        val p = theme.paletteFor(phase.current.subject.paletteKey)
-        TexturedGlassCard(
-          modifier = Modifier.fillMaxWidth(),
-          cornerRadius = 22.dp,
-          accentPalette = p,
+        PhoneInClassHeroCard(
+          phase = phase,
+          minuteStartMillis = minuteStartMillis,
+          nowMillisFlow = nowMillisFlow,
           onClick = { onOpenEditor(snapshot.effectiveDayOfWeek, phase.current.period.id) },
-        ) {
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Box(
-                modifier = Modifier
-                  .clip(CircleShape)
-                  .background(if (theme.isMonochrome) theme.brandPaletteSpec.horizontalBrush() else p.horizontalBrush(0.95f))
-                  .padding(horizontal = 10.dp, vertical = 4.dp),
-              ) {
-                Text(
-                  text = "正在上课 · ${phase.current.period.label}",
-                  color = if (theme.isMonochrome) theme.onBrandFill else Color.White,
-                  fontSize = 12.sp,
-                  fontWeight = FontWeight.Bold,
-                )
-              }
-              Text(
-                text = "${WatchTimeUtils.formatMinuteOfDay(phase.current.period.startMinute)} - ${WatchTimeUtils.formatMinuteOfDay(phase.current.period.endMinute)}",
-                color = WatchColors.TextSecondary,
-                fontSize = 13.sp,
-              )
-            }
-
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f),
-              ) {
-                GradientSubjectBadge(
-                  shortName = phase.current.subject.shortName,
-                  palette = p,
-                  size = 46.dp,
-                  fontSize = 20.sp,
-                  cornerRadius = 14.dp,
-                )
-                Column {
-                  Text(
-                    text = phase.current.subject.fullName,
-                    color = WatchColors.TextPrimary,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                  )
-                  val sub = listOfNotNull(
-                    phase.current.room.takeIf { it.isNotBlank() },
-                    phase.current.teacher.takeIf { it.isNotBlank() },
-                  ).joinToString(" · ")
-                  if (sub.isNotBlank()) {
-                    Text(text = sub, color = p.softTextColor, fontSize = 13.sp)
-                  }
-                }
-              }
-              Column(horizontalAlignment = Alignment.End) {
-                Text(
-                  text = WatchTimeUtils.formatMmSs(phase.remainingSeconds),
-                  color = WatchColors.TextPrimary,
-                  fontSize = 26.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                )
-                Text(text = "距离下课", color = WatchColors.TextSecondary, fontSize = 11.5.sp)
-              }
-            }
-
-            if (phase.current.noteTag.isNotBlank()) {
-              Box(
-                modifier = Modifier
-                  .clip(RoundedCornerShape(10.dp))
-                  .background(Color.White.copy(alpha = 0.08f))
-                  .padding(horizontal = 10.dp, vertical = 5.dp),
-              ) {
-                Text(text = "备忘：${phase.current.noteTag}", color = p.softTextColor, fontSize = 12.5.sp)
-              }
-            }
-
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              LuminousProgressBar(progress = phase.progress, palette = p, modifier = Modifier.weight(1f), height = 7.dp)
-              Text(
-                text = "${(phase.progress * 100).roundToInt()}%",
-                color = p.softTextColor,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-              )
-            }
-          }
-        }
+        )
       }
 
       is LivePhase.BreakTime -> {
-        val p = theme.paletteFor(phase.next.subject.paletteKey)
-        TexturedGlassCard(
-          modifier = Modifier.fillMaxWidth(),
-          cornerRadius = 22.dp,
-          accentPalette = p,
+        PhoneBreakHeroCard(
+          phase = phase,
+          minuteStartMillis = minuteStartMillis,
+          nowMillisFlow = nowMillisFlow,
           onClick = { onOpenEditor(snapshot.effectiveDayOfWeek, phase.next.period.id) },
-        ) {
-          Column(
-            modifier = Modifier
-              .fillMaxWidth()
-              .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Text(
-                text = if (phase.isBeforeFirstClass) "晨间准备 · 即将开课" else "课间休息 · 下一节预告",
-                color = p.softTextColor,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-              )
-              Text(
-                text = "${phase.next.period.label} · ${WatchTimeUtils.formatMinuteOfDay(phase.next.period.startMinute)}",
-                color = WatchColors.TextSecondary,
-                fontSize = 12.5.sp,
-              )
-            }
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f),
-              ) {
-                GradientSubjectBadge(phase.next.subject.shortName, p, size = 44.dp, fontSize = 19.sp, cornerRadius = 14.dp)
-                Column {
-                  Text(
-                    text = phase.next.subject.fullName,
-                    color = WatchColors.TextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                  )
-                  val sub = listOfNotNull(
-                    phase.next.room.takeIf { it.isNotBlank() },
-                    phase.next.noteTag.takeIf { it.isNotBlank() },
-                  ).joinToString(" · ")
-                  if (sub.isNotBlank()) {
-                    Text(text = sub, color = WatchColors.TextSecondary, fontSize = 13.sp)
-                  }
-                }
-              }
-              Column(horizontalAlignment = Alignment.End) {
-                Text(
-                  text = WatchTimeUtils.formatCountdownSmart(phase.secondsToStart),
-                  color = p.softTextColor,
-                  fontSize = 24.sp,
-                  fontWeight = FontWeight.ExtraBold,
-                )
-                Text(text = "后上课", color = WatchColors.TextSecondary, fontSize = 11.5.sp)
-              }
-            }
-          }
-        }
+        )
       }
 
       is LivePhase.AfterSchool -> {
@@ -438,6 +277,211 @@ fun PhoneNowPage(
           entry = entry,
           onClick = { onOpenEditor(snapshot.effectiveDayOfWeek, entry.period.id) },
         )
+      }
+    }
+  }
+}
+
+@Composable
+private fun PhoneInClassHeroCard(
+  phase: LivePhase.InClass,
+  minuteStartMillis: Long,
+  nowMillisFlow: StateFlow<Long>,
+  onClick: () -> Unit,
+) {
+  val liveNowMillis by nowMillisFlow.collectAsStateWithLifecycle()
+  val elapsedSec = ((liveNowMillis - minuteStartMillis) / 1_000L).coerceIn(0L, 60L)
+  val (remainingSeconds, progress) = TimetableStatusEngine.liveInClassMetrics(phase, elapsedSec)
+  val theme = LocalWatchTheme.current
+  val p = theme.paletteFor(phase.current.subject.paletteKey)
+
+  TexturedGlassCard(
+    modifier = Modifier.fillMaxWidth(),
+    cornerRadius = 22.dp,
+    accentPalette = p,
+    onClick = onClick,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Box(
+          modifier = Modifier
+            .clip(CircleShape)
+            .background(if (theme.isMonochrome) theme.brandPaletteSpec.horizontalBrush() else p.horizontalBrush(0.95f))
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+          Text(
+            text = "正在上课 · ${phase.current.period.label}",
+            color = if (theme.isMonochrome) theme.onBrandFill else Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+        Text(
+          text = "${WatchTimeUtils.formatMinuteOfDay(phase.current.period.startMinute)} - ${WatchTimeUtils.formatMinuteOfDay(phase.current.period.endMinute)}",
+          color = WatchColors.TextSecondary,
+          fontSize = 13.sp,
+        )
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          GradientSubjectBadge(
+            shortName = phase.current.subject.shortName,
+            palette = p,
+            size = 46.dp,
+            fontSize = 20.sp,
+            cornerRadius = 14.dp,
+          )
+          Column {
+            Text(
+              text = phase.current.subject.fullName,
+              color = WatchColors.TextPrimary,
+              fontSize = 24.sp,
+              fontWeight = FontWeight.ExtraBold,
+            )
+            val sub = listOfNotNull(
+              phase.current.room.takeIf { it.isNotBlank() },
+              phase.current.teacher.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (sub.isNotBlank()) {
+              Text(text = sub, color = p.softTextColor, fontSize = 13.sp)
+            }
+          }
+        }
+        Column(horizontalAlignment = Alignment.End) {
+          Text(
+            text = WatchTimeUtils.formatMmSs(remainingSeconds),
+            color = WatchColors.TextPrimary,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.ExtraBold,
+          )
+          Text(text = "距离下课", color = WatchColors.TextSecondary, fontSize = 11.5.sp)
+        }
+      }
+
+      if (phase.current.noteTag.isNotBlank()) {
+        Box(
+          modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.08f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        ) {
+          Text(text = "备忘：${phase.current.noteTag}", color = p.softTextColor, fontSize = 12.5.sp)
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        LuminousProgressBar(progress = progress, palette = p, modifier = Modifier.weight(1f), height = 7.dp)
+        Text(
+          text = "${(progress * 100).roundToInt()}%",
+          color = p.softTextColor,
+          fontSize = 12.5.sp,
+          fontWeight = FontWeight.Bold,
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun PhoneBreakHeroCard(
+  phase: LivePhase.BreakTime,
+  minuteStartMillis: Long,
+  nowMillisFlow: StateFlow<Long>,
+  onClick: () -> Unit,
+) {
+  val liveNowMillis by nowMillisFlow.collectAsStateWithLifecycle()
+  val elapsedSec = ((liveNowMillis - minuteStartMillis) / 1_000L).coerceIn(0L, 60L)
+  val secondsToStart = TimetableStatusEngine.liveBreakSecondsToStart(phase, elapsedSec)
+  val theme = LocalWatchTheme.current
+  val p = theme.paletteFor(phase.next.subject.paletteKey)
+
+  TexturedGlassCard(
+    modifier = Modifier.fillMaxWidth(),
+    cornerRadius = 22.dp,
+    accentPalette = p,
+    onClick = onClick,
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(18.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = if (phase.isBeforeFirstClass) "晨间准备 · 即将开课" else "课间休息 · 下一节预告",
+          color = p.softTextColor,
+          fontSize = 13.sp,
+          fontWeight = FontWeight.Bold,
+        )
+        Text(
+          text = "${phase.next.period.label} · ${WatchTimeUtils.formatMinuteOfDay(phase.next.period.startMinute)}",
+          color = WatchColors.TextSecondary,
+          fontSize = 12.5.sp,
+        )
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          GradientSubjectBadge(phase.next.subject.shortName, p, size = 44.dp, fontSize = 19.sp, cornerRadius = 14.dp)
+          Column {
+            Text(
+              text = phase.next.subject.fullName,
+              color = WatchColors.TextPrimary,
+              fontSize = 22.sp,
+              fontWeight = FontWeight.ExtraBold,
+            )
+            val sub = listOfNotNull(
+              phase.next.room.takeIf { it.isNotBlank() },
+              phase.next.noteTag.takeIf { it.isNotBlank() },
+            ).joinToString(" · ")
+            if (sub.isNotBlank()) {
+              Text(text = sub, color = WatchColors.TextSecondary, fontSize = 13.sp)
+            }
+          }
+        }
+        Column(horizontalAlignment = Alignment.End) {
+          Text(
+            text = WatchTimeUtils.formatCountdownSmart(secondsToStart),
+            color = p.softTextColor,
+            fontSize = 24.sp,
+            fontWeight = FontWeight.ExtraBold,
+          )
+          Text(text = "后上课", color = WatchColors.TextSecondary, fontSize = 11.5.sp)
+        }
       }
     }
   }
@@ -551,22 +595,23 @@ fun PhoneDailyPage(
 ) {
   val theme = LocalWatchTheme.current
   val brand = theme.brandPaletteSpec
-  var selectedDow by remember(snapshot.effectiveDayOfWeek) {
-    mutableIntStateOf(snapshot.effectiveDayOfWeek.coerceIn(1, state.weekDaysCount))
+  val maxDays = state.weekDaysCount.coerceIn(5, 7)
+  var selectedDow by remember(snapshot.effectiveDayOfWeek, maxDays) {
+    mutableIntStateOf(snapshot.effectiveDayOfWeek.coerceIn(1, maxDays))
   }
   val isViewingToday = selectedDow == snapshot.effectiveDayOfWeek
   val currentMin = if (isViewingToday) snapshot.clock.minuteOfDay else null
-  val sortedPeriods = remember(state.periods) { state.periods.sortedBy { it.startMinute } }
-  val resolvedMap = remember(state, selectedDow, snapshot.isEvenWeek, currentMin) {
-    TimetableStatusEngine.resolveDayEntries(state, selectedDow, snapshot.isEvenWeek, currentMin)
-      .associateBy { it.period.id }
+  val rows = remember(state, selectedDow, snapshot.isEvenWeek, currentMin) {
+    PeriodScheduleHelper.buildDailyRows(state, selectedDow, snapshot.isEvenWeek, currentMin)
   }
   val listState = rememberLazyListState()
 
   LaunchedEffect(selectedDow) {
     if (isViewingToday) {
-      val idx = sortedPeriods.indexOfFirst { (currentMin ?: 0) < it.endMinute }
-      if (idx > 0) listState.scrollToItem(idx)
+      val idx = rows.indexOfFirst {
+        it is DailyTimelineRow.SlotRow && it.progressState != SlotProgressState.FINISHED
+      }
+      if (idx > 0) listState.scrollToItem((idx - 1).coerceAtLeast(0))
     } else {
       listState.scrollToItem(0)
     }
@@ -581,9 +626,9 @@ fun PhoneDailyPage(
     // 顶部横排直选星期条
     Row(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      horizontalArrangement = Arrangement.spacedBy(if (maxDays >= 7) 4.dp else 6.dp),
     ) {
-      (1..state.weekDaysCount.coerceIn(5, 7)).forEach { dow ->
+      (1..maxDays).forEach { dow ->
         val sel = selectedDow == dow
         val isToday = dow == snapshot.effectiveDayOfWeek
         val shape = RoundedCornerShape(12.dp)
@@ -607,10 +652,12 @@ fun PhoneDailyPage(
         ) {
           Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
-              text = WatchTimeUtils.dayOfWeekShort(dow),
+              text = if (maxDays >= 7) WatchTimeUtils.dayOfWeekSingleChar(dow) else WatchTimeUtils.dayOfWeekShort(dow),
               color = if (sel) theme.onBrandFill else WatchColors.TextPrimary,
               fontSize = 12.5.sp,
               fontWeight = FontWeight.Bold,
+              maxLines = 1,
+              softWrap = false,
             )
             if (isToday) {
               Box(
@@ -632,107 +679,104 @@ fun PhoneDailyPage(
       contentPadding = PaddingValues(bottom = 16.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      var prevSection: DaySection? = null
-      items(sortedPeriods, key = { "${selectedDow}_${it.id}" }) { period ->
-        val showHeader = period.section != prevSection
-        prevSection = period.section
-        val entry = resolvedMap[period.id]
-        val isOngoing = entry?.progressState == SlotProgressState.ONGOING
-        val isFinished = entry?.progressState == SlotProgressState.FINISHED ||
-          (entry == null && currentMin != null && currentMin >= period.endMinute)
-        val palette = entry?.let { theme.paletteFor(it.subject.paletteKey) }
-
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          if (showHeader) {
+      items(rows, key = { it.stableKey }) { row ->
+        when (row) {
+          is DailyTimelineRow.Header -> {
             Text(
-              text = period.section.displayName,
+              text = row.section.displayName,
               color = WatchColors.TextMuted,
               fontSize = 12.sp,
               fontWeight = FontWeight.Bold,
               modifier = Modifier.padding(start = 4.dp, top = 4.dp),
             )
           }
+          is DailyTimelineRow.SlotRow -> {
+            val isOngoing = row.progressState == SlotProgressState.ONGOING
+            val isFinished = row.progressState == SlotProgressState.FINISHED
+            val palette = row.paletteKey?.let { theme.paletteFor(it) }
+            val period = row.period
 
-          TexturedGlassCard(
-            modifier = Modifier
-              .fillMaxWidth()
-              .alpha(if (isFinished) 0.50f else 1f),
-            cornerRadius = 16.dp,
-            accentPalette = if (isOngoing) palette else null,
-            onClick = { onEditCell(selectedDow, period.id) },
-          ) {
-            Column(
+            TexturedGlassCard(
               modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-              verticalArrangement = Arrangement.spacedBy(7.dp),
+                .alpha(if (isFinished) 0.50f else 1f),
+              cornerRadius = 16.dp,
+              accentPalette = if (isOngoing) palette else null,
+              onClick = { onEditCell(selectedDow, period.id) },
             ) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+              Column(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
               ) {
-                Column(modifier = Modifier.width(50.dp), horizontalAlignment = Alignment.Start) {
-                  Text(
-                    text = WatchTimeUtils.formatMinuteOfDay(period.startMinute),
-                    color = if (isOngoing && palette != null) palette.softTextColor else WatchColors.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                  )
-                  Text(
-                    text = WatchTimeUtils.formatMinuteOfDay(period.endMinute),
-                    color = WatchColors.TextMuted,
-                    fontSize = 11.sp,
-                  )
-                }
-
-                if (entry != null && palette != null) {
-                  GradientSubjectBadge(entry.subject.shortName, palette, size = 36.dp, fontSize = 15.sp, cornerRadius = 11.dp)
-                  Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                      verticalAlignment = Alignment.CenterVertically,
-                      horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                      Text(
-                        text = entry.subject.fullName,
-                        color = WatchColors.TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                      )
-                      if (isOngoing) {
-                        Text(text = "上课中", color = palette.softTextColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                      }
-                      if (state.enableOddEvenWeek && entry.isEvenWeekVariant) {
-                        Text(text = "双周课", color = palette.softTextColor, fontSize = 11.sp)
-                      }
-                    }
-                    val detail = listOfNotNull(
-                      entry.room.takeIf { it.isNotBlank() },
-                      entry.teacher.takeIf { it.isNotBlank() },
-                      entry.noteTag.takeIf { it.isNotBlank() },
-                    ).joinToString(" · ")
-                    if (detail.isNotBlank()) {
-                      Text(text = detail, color = WatchColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  Column(modifier = Modifier.width(50.dp), horizontalAlignment = Alignment.Start) {
+                    Text(
+                      text = WatchTimeUtils.formatMinuteOfDay(period.startMinute),
+                      color = if (isOngoing && palette != null) palette.softTextColor else WatchColors.TextPrimary,
+                      fontSize = 13.sp,
+                      fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                      text = WatchTimeUtils.formatMinuteOfDay(period.endMinute),
+                      color = WatchColors.TextMuted,
+                      fontSize = 11.sp,
+                    )
                   }
-                  Icon(
-                    imageVector = Icons.Rounded.Edit,
-                    contentDescription = "编辑",
-                    tint = WatchColors.TextMuted,
-                    modifier = Modifier.size(16.dp),
-                  )
-                } else {
-                  Text(
-                    text = "${period.label} · 空堂（点此排课）",
-                    color = WatchColors.TextMuted,
-                    fontSize = 13.5.sp,
-                    modifier = Modifier.weight(1f),
-                  )
-                }
-              }
 
-              if (entry != null && palette != null && entry.progressState == SlotProgressState.ONGOING) {
-                LuminousProgressBar(progress = entry.progressFraction, palette = palette, height = 5.dp)
+                  if (palette != null && row.subjectShort != null && row.subjectFull != null) {
+                    GradientSubjectBadge(row.subjectShort, palette, size = 36.dp, fontSize = 15.sp, cornerRadius = 11.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                      Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                      ) {
+                        Text(
+                          text = row.subjectFull,
+                          color = WatchColors.TextPrimary,
+                          fontSize = 16.sp,
+                          fontWeight = FontWeight.Bold,
+                        )
+                        if (isOngoing) {
+                          Text(text = "上课中", color = palette.softTextColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (state.enableOddEvenWeek && row.isEvenVariant) {
+                          Text(text = "双周课", color = palette.softTextColor, fontSize = 11.sp)
+                        }
+                      }
+                      val detail = listOfNotNull(
+                        row.room.takeIf { it.isNotBlank() },
+                        row.teacher.takeIf { it.isNotBlank() },
+                        row.noteTag.takeIf { it.isNotBlank() },
+                      ).joinToString(" · ")
+                      if (detail.isNotBlank()) {
+                        Text(text = detail, color = WatchColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                      }
+                    }
+                    Icon(
+                      imageVector = Icons.Rounded.Edit,
+                      contentDescription = "编辑",
+                      tint = WatchColors.TextMuted,
+                      modifier = Modifier.size(16.dp),
+                    )
+                  } else {
+                    Text(
+                      text = "${period.label} · 空堂（点此排课）",
+                      color = WatchColors.TextMuted,
+                      fontSize = 13.5.sp,
+                      modifier = Modifier.weight(1f),
+                    )
+                  }
+                }
+
+                if (isOngoing && palette != null) {
+                  LuminousProgressBar(progress = row.progressFraction, palette = palette, height = 5.dp)
+                }
               }
             }
           }
@@ -811,10 +855,12 @@ fun PhoneWeeklyPage(
           contentAlignment = Alignment.Center,
         ) {
           Text(
-            text = WatchTimeUtils.dayOfWeekShort(dow),
+            text = if (days.size >= 7) WatchTimeUtils.dayOfWeekSingleChar(dow) else WatchTimeUtils.dayOfWeekShort(dow),
             color = if (isToday) theme.onBrandFill else WatchColors.TextSecondary,
-            fontSize = if (days.size >= 7) 10.5.sp else 12.sp,
+            fontSize = if (days.size >= 7) 11.5.sp else 12.sp,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
           )
         }
       }
@@ -1000,17 +1046,22 @@ fun PhoneSettingsPage(
       fontSize = 15.sp,
       fontWeight = FontWeight.Bold,
     )
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-      ThemeTemplateRegistry.all.forEach { spec ->
-        ThemePreviewCard(
-          spec = spec,
-          selected = state.displayConfig.themeTemplateId == spec.id,
-          onClick = { onSelectTheme(spec.id) },
-          modifier = Modifier.weight(1f),
-        )
+    ThemeTemplateRegistry.all.chunked(2).forEach { rowSpecs ->
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        rowSpecs.forEach { spec ->
+          ThemePreviewCard(
+            spec = spec,
+            selected = state.displayConfig.themeTemplateId == spec.id,
+            onClick = { onSelectTheme(spec.id) },
+            modifier = Modifier.weight(1f),
+          )
+        }
+        if (rowSpecs.size == 1) {
+          Box(modifier = Modifier.weight(1f))
+        }
       }
     }
 

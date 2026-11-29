@@ -221,4 +221,27 @@ object TimetableStatusEngine {
       accentPaletteKey = accentKey,
     )
   }
+
+  /**
+   * 配合分钟级快照做零 Calendar 分配的秒级倒计时插值（仅用于上课中/课间卡片局部刷新）。
+   */
+  fun liveInClassMetrics(
+    phase: LivePhase.InClass,
+    elapsedSecondsSinceSnapshot: Long,
+  ): Pair<Long, Float> {
+    val delta = elapsedSecondsSinceSnapshot.coerceIn(0L, 60L)
+    val remaining = (phase.remainingSeconds - delta).coerceAtLeast(0L)
+    val totalSec = ((phase.current.period.endMinute - phase.current.period.startMinute) * 60L).coerceAtLeast(1L)
+    val elapsed = (totalSec - remaining).coerceIn(0L, totalSec)
+    val progress = (elapsed.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
+    return remaining to progress
+  }
+
+  fun liveBreakSecondsToStart(
+    phase: LivePhase.BreakTime,
+    elapsedSecondsSinceSnapshot: Long,
+  ): Long {
+    val delta = elapsedSecondsSinceSnapshot.coerceIn(0L, 60L)
+    return (phase.secondsToStart - delta).coerceAtLeast(0L)
+  }
 }

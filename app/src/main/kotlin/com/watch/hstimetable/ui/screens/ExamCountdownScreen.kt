@@ -82,7 +82,11 @@ fun ExamCountdownScreen(
                 fontWeight = FontWeight.Bold,
               )
               Text(
-                text = if (daysLeft >= 0) "距${config.title}还有 $daysLeft 天" else "目标日期已过",
+                text = when {
+                  daysLeft > 0 -> "距${config.title}还有 $daysLeft 天"
+                  daysLeft == 0 -> "${config.title} 就是今天!"
+                  else -> "目标日期已过"
+                },
                 color = coral.softTextColor,
                 fontSize = 9.sp,
               )

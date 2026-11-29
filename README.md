@@ -41,7 +41,8 @@
 - **兼容范围**：`minSdk = 24`（Android 7.0）~ `targetSdk = 36`（Android 16），不依赖 Wear OS 共享库，通吃国产安卓手表、Wear OS 与安卓手机
 - **权限清单**：
   - `android.permission.VIBRATE`：仅用于可选的课前静音轻震提醒（绝无音频/响铃权限）
-  - `android.permission.INTERNET`：仅用于「公告」与「检查更新」访问公开只读的 GitHub API / jsDelivr，课表本体完全本地离线运行，不收集任何个人信息
+  - `android.permission.SCHEDULE_EXACT_ALARM` / `android.permission.RECEIVE_BOOT_COMPLETED`：仅用于开启课前轻震提醒时在息屏 Doze 与设备重启后仍可准时轻震（不开启提醒完全不触发）
+  - `android.permission.INTERNET`：仅用于「公告」与「检查更新」访问公开只读的 GitHub API / jsDelivr（支持 ETag 零配额复用与无 API 限流降级），课表本体完全本地离线运行，不收集任何个人信息
 
 ---
 

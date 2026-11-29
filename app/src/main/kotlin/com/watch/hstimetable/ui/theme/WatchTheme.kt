@@ -27,8 +27,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -219,7 +221,7 @@ fun TexturedGlassCard(
   val clickableMod = if (onClick != null) {
     Modifier.clickable(
       interactionSource = remember { MutableInteractionSource() },
-      indication = null,
+      indication = ripple(color = Color.White.copy(alpha = 0.20f)),
       onClick = onClick,
     )
   } else Modifier
@@ -644,10 +646,13 @@ fun WatchSlimLazyScrollbar(
   listState: LazyListState,
   modifier: Modifier = Modifier,
 ) {
-  val layoutInfo = listState.layoutInfo
-  val totalItems = layoutInfo.totalItemsCount
-  val visibleItems = layoutInfo.visibleItemsInfo.size
-  if (totalItems <= 0 || visibleItems >= totalItems) return
+  val canScroll by remember(listState) {
+    derivedStateOf {
+      val info = listState.layoutInfo
+      info.totalItemsCount > 0 && info.visibleItemsInfo.size < info.totalItemsCount
+    }
+  }
+  if (!canScroll) return
   val thumbColor = LocalWatchTheme.current.scrollbarColor
   Canvas(
     modifier = modifier
@@ -655,6 +660,10 @@ fun WatchSlimLazyScrollbar(
       .fillMaxHeight()
       .padding(vertical = 4.dp),
   ) {
+    val layoutInfo = listState.layoutInfo
+    val totalItems = layoutInfo.totalItemsCount
+    val visibleItems = layoutInfo.visibleItemsInfo.size
+    if (totalItems <= 0 || visibleItems >= totalItems) return@Canvas
     val total = size.height
     val thumbHeight = (total * (visibleItems.toFloat() / totalItems.toFloat())).coerceAtLeast(18f)
     val maxFirst = (totalItems - visibleItems).coerceAtLeast(1)

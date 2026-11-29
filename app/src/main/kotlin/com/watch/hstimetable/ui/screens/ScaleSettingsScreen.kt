@@ -31,7 +31,6 @@ import com.watch.hstimetable.ui.components.GestureSubScreenContainer
 import com.watch.hstimetable.ui.theme.GradientSubjectBadge
 import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.LuminousProgressBar
-import com.watch.hstimetable.ui.theme.SubjectPalettes
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimScrollbar
@@ -182,7 +181,7 @@ fun ScaleSettingsScreen(
           title = "四角安全边距",
           subtitle = "防大圆角表盘裁切边缘",
           valueText = "${config.safePaddingDp}dp",
-          accentPalette = SubjectPalettes.of("jade"),
+          accentPalette = theme.paletteFor("jade"),
           onDecrement = {
             onUpdateConfig { it.copy(safePaddingDp = (it.safePaddingDp - 2).coerceAtLeast(0)) }
           },
@@ -267,19 +266,24 @@ fun ScaleSettingsScreen(
         }
 
         // 恢复默认 + 防锁死说明
+        val resetPalette = theme.paletteFor("coral")
         Box(
           modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(11.dp))
-            .background(SubjectPalettes.of("coral").subtleCardFill())
-            .border(0.7.dp, SubjectPalettes.of("coral").subtleBorderBrush(), RoundedCornerShape(11.dp))
+            .background(if (theme.isMonochrome) theme.pillBgBrush else resetPalette.subtleCardFill())
+            .border(
+              0.7.dp,
+              if (theme.isMonochrome) theme.glassBorderBrush else resetPalette.subtleBorderBrush(),
+              RoundedCornerShape(11.dp),
+            )
             .clickable(onClick = onResetDefault)
             .padding(vertical = 7.dp),
           contentAlignment = Alignment.Center,
         ) {
           Text(
             text = "恢复 100% 默认缩放（主顶栏长按 2.5 秒亦可重置）",
-            color = SubjectPalettes.of("coral").softTextColor,
+            color = resetPalette.softTextColor,
             fontSize = 9.sp,
             fontWeight = FontWeight.Bold,
           )

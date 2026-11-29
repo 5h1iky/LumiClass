@@ -10,10 +10,10 @@
     "enabled": "false 时停用本条公告"
   },
   "enabled": true,
-  "id": "2026-11-29-v1.1.1",
+  "id": "2026-11-29-v1.1.2",
   "level": "info",
-  "title": "拾光课表 (LumiClass) v1.1.1 已发布",
-  "text": "正式更名为「拾光课表 (LumiClass)」并迁移至新仓库 5h1iky/LumiClass！包含手机原生大屏 UI、纯黑 OLED「极简黑白灰」主题、单双周独立开关、5 步引导、同类课自动同步教室与老师、公告与检查更新及关于作者页。覆盖安装保留原课表。",
-  "link": "https://github.com/5h1iky/LumiClass/releases/tag/v1.1.1",
+  "title": "拾光课表 (LumiClass) v1.1.2 已发布",
+  "text": "重要稳定性与续航升级！修复跨时段调时闪退、手机端今日分组错乱与仅改备忘误同步教室；课前轻震现已过滤双休日并支持重启恢复与精确提醒授权；彻底统一「极简黑白灰」纯黑主题、大幅降低后台耗电与主线程卡顿，新增系统分享与 .json 文件导入导出，重跑引导支持保留现有课表。覆盖安装保留原数据。",
+  "link": "https://github.com/5h1iky/LumiClass/releases/tag/v1.1.2",
   "showUntil": 0
 }

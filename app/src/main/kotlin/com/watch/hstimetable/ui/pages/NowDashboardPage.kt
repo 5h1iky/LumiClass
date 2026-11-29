@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,31 +18,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.watch.hstimetable.domain.LiveDashboardSnapshot
 import com.watch.hstimetable.domain.LivePhase
 import com.watch.hstimetable.domain.ResolvedCourseEntry
+import com.watch.hstimetable.domain.TimetableStatusEngine
 import com.watch.hstimetable.domain.WatchTimeUtils
 import com.watch.hstimetable.ui.theme.GradientSubjectBadge
 import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.LuminousProgressBar
-import com.watch.hstimetable.ui.theme.SubjectPalettes
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimScrollbar
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun NowDashboardPage(
   snapshot: LiveDashboardSnapshot,
+  minuteStartMillis: Long,
+  nowMillisFlow: StateFlow<Long>,
   onOpenEditor: (dayOfWeek: Int, periodId: Int) -> Unit,
   onJumpToDaily: () -> Unit,
   onOpenExamSettings: () -> Unit,
@@ -96,21 +98,21 @@ fun NowDashboardPage(
         }
       }
 
-      // 2. 核心此刻主卡
+      // 2. 核心此刻主卡（秒级倒计时仅在 InClass / BreakTime 内部局部订阅）
       when (val phase = snapshot.phase) {
         is LivePhase.InClass -> {
           InClassHeroCard(
-            entry = phase.current,
-            remainingSeconds = phase.remainingSeconds,
-            progress = phase.progress,
+            phase = phase,
+            minuteStartMillis = minuteStartMillis,
+            nowMillisFlow = nowMillisFlow,
             onClick = { onOpenEditor(snapshot.effectiveDayOfWeek, phase.current.period.id) },
           )
         }
         is LivePhase.BreakTime -> {
           BreakHeroCard(
-            next = phase.next,
-            secondsToStart = phase.secondsToStart,
-            isBeforeFirstClass = phase.isBeforeFirstClass,
+            phase = phase,
+            minuteStartMillis = minuteStartMillis,
+            nowMillisFlow = nowMillisFlow,
             onClick = { onOpenEditor(snapshot.effectiveDayOfWeek, phase.next.period.id) },
           )
         }
@@ -193,12 +195,19 @@ private fun MetaPill(
 
 @Composable
 private fun InClassHeroCard(
-  entry: ResolvedCourseEntry,
-  remainingSeconds: Long,
-  progress: Float,
+  phase: LivePhase.InClass,
+  minuteStartMillis: Long,
+  nowMillisFlow: StateFlow<Long>,
   onClick: () -> Unit,
 ) {
-  val palette = SubjectPalettes.of(entry.subject.paletteKey)
+  val liveNowMillis by nowMillisFlow.collectAsStateWithLifecycle()
+  val elapsedSec = ((liveNowMillis - minuteStartMillis) / 1_000L).coerceIn(0L, 60L)
+  val (remainingSeconds, progress) = TimetableStatusEngine.liveInClassMetrics(phase, elapsedSec)
+  val entry = phase.current
+  val theme = LocalWatchTheme.current
+  val palette = theme.paletteFor(entry.subject.paletteKey)
+  val statusPillBrush = if (theme.isMonochrome) theme.brandPaletteSpec.horizontalBrush(0.95f) else palette.horizontalBrush(0.9f)
+
   TexturedGlassCard(
     modifier = Modifier.fillMaxWidth(),
     cornerRadius = 15.dp,
@@ -224,12 +233,12 @@ private fun InClassHeroCard(
           Box(
             modifier = Modifier
               .clip(CircleShape)
-              .background(palette.horizontalBrush(0.9f))
+              .background(statusPillBrush)
               .padding(horizontal = 5.dp, vertical = 1.5.dp),
           ) {
             Text(
               text = "上课中 · ${entry.period.label}",
-              color = Color.White,
+              color = if (theme.isMonochrome) theme.onBrandFill else Color.White,
               fontSize = 8.5.sp,
               fontWeight = FontWeight.Bold,
             )
@@ -296,7 +305,7 @@ private fun InClassHeroCard(
         Column(horizontalAlignment = Alignment.End) {
           Text(
             text = WatchTimeUtils.formatMmSs(remainingSeconds),
-            color = Color.White,
+            color = WatchColors.TextPrimary,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
           )
@@ -351,12 +360,18 @@ private fun InClassHeroCard(
 
 @Composable
 private fun BreakHeroCard(
-  next: ResolvedCourseEntry,
-  secondsToStart: Long,
-  isBeforeFirstClass: Boolean,
+  phase: LivePhase.BreakTime,
+  minuteStartMillis: Long,
+  nowMillisFlow: StateFlow<Long>,
   onClick: () -> Unit,
 ) {
-  val palette = SubjectPalettes.of(next.subject.paletteKey)
+  val liveNowMillis by nowMillisFlow.collectAsStateWithLifecycle()
+  val elapsedSec = ((liveNowMillis - minuteStartMillis) / 1_000L).coerceIn(0L, 60L)
+  val secondsToStart = TimetableStatusEngine.liveBreakSecondsToStart(phase, elapsedSec)
+  val next = phase.next
+  val theme = LocalWatchTheme.current
+  val palette = theme.paletteFor(next.subject.paletteKey)
+
   TexturedGlassCard(
     modifier = Modifier.fillMaxWidth(),
     cornerRadius = 15.dp,
@@ -377,16 +392,16 @@ private fun BreakHeroCard(
         Box(
           modifier = Modifier
             .clip(CircleShape)
-            .background(
-              Brush.horizontalGradient(
-                listOf(Color(0xFF2B2630), Color(0xFF1D1A22)),
-              ),
+            .background(theme.pillBgBrush)
+            .border(
+              width = 0.6.dp,
+              brush = if (theme.isMonochrome) theme.glassBorderBrush else palette.subtleBorderBrush(0.6f),
+              shape = CircleShape,
             )
-            .border(0.6.dp, palette.subtleBorderBrush(0.6f), CircleShape)
             .padding(horizontal = 6.dp, vertical = 1.5.dp),
         ) {
           Text(
-            text = if (isBeforeFirstClass) "晨间准备" else "课间休息",
+            text = if (phase.isBeforeFirstClass) "晨间准备" else "课间休息",
             color = palette.softTextColor,
             fontSize = 8.5.sp,
             fontWeight = FontWeight.Bold,
@@ -558,7 +573,9 @@ private fun UpcomingCompactStrip(
   entry: ResolvedCourseEntry,
   onClick: () -> Unit,
 ) {
-  val palette = SubjectPalettes.of(entry.subject.paletteKey)
+  val theme = LocalWatchTheme.current
+  val palette = theme.paletteFor(entry.subject.paletteKey)
+  val barPalette = if (theme.isMonochrome) theme.brandPaletteSpec else palette
   TexturedGlassCard(
     modifier = Modifier.fillMaxWidth(),
     cornerRadius = 11.dp,
@@ -576,7 +593,7 @@ private fun UpcomingCompactStrip(
           .width(3.dp)
           .height(18.dp)
           .clip(CircleShape)
-          .background(palette.diagonalBrush()),
+          .background(barPalette.diagonalBrush()),
       )
       Text(
         text = WatchTimeUtils.formatMinuteOfDay(entry.period.startMinute),

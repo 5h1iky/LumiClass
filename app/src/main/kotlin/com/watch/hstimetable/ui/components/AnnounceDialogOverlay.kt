@@ -4,7 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.core.net.toUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,7 +56,7 @@ fun openExternalUrlSafe(
     onShowToast("链接不可用")
     return
   }
-  val uri = runCatching { Uri.parse(trimmed) }.getOrNull()
+  val uri = runCatching { trimmed.toUri() }.getOrNull()
   if (uri == null || !uri.scheme.equals("https", ignoreCase = true)) {
     onShowToast("仅支持打开安全的 HTTPS 链接")
     return
@@ -87,6 +88,7 @@ fun AnnounceDialogOverlay(
   onDismiss: () -> Unit,
   onShowToast: (String) -> Unit,
 ) {
+  BackHandler(onBack = onDismiss)
   val context = LocalContext.current
   val theme = LocalWatchTheme.current
   val brand = theme.brandPaletteSpec

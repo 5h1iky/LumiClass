@@ -51,6 +51,7 @@ fun CourseEditorScreen(
   periodId: Int,
   onSaveCell: (CourseCell?) -> Unit,
   onAddSubject: (shortName: String, fullName: String, paletteKey: String, room: String, teacher: String) -> SubjectItem?,
+  onDeleteCustomSubject: (String) -> Unit,
   onToggleAutoSyncSubjectMeta: (Boolean) -> Unit,
   onBack: () -> Unit,
 ) {
@@ -243,44 +244,53 @@ fun CourseEditorScreen(
                     modifier = Modifier.weight(0.7f),
                   )
                 }
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                  SubjectPalettes.all.take(7).forEach { p ->
-                    val sel = newSubPalette == p.key
-                    Box(
-                      modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(p.diagonalBrush())
-                        .border(if (sel) 1.5.dp else 0.dp, Color.White, CircleShape)
-                        .clickable { newSubPalette = p.key },
-                    )
-                  }
-                  Box(
-                    modifier = Modifier
-                      .weight(1f)
-                      .clip(RoundedCornerShape(7.dp))
-                      .background(SubjectPalettes.of(newSubPalette).horizontalBrush())
-                      .clickable {
-                        val added = onAddSubject(newSubShort, newSubFull, newSubPalette, "本班", "")
-                        if (added != null) {
-                          if (splitOddEven && pickingForEven) {
-                            evenSubId = added.id
-                          } else {
-                            primarySubId = added.id
-                          }
-                          newSubFull = ""
-                          newSubShort = ""
-                          showAddSubjectPanel = false
-                        }
-                      }
-                      .padding(vertical = 2.dp),
-                    contentAlignment = Alignment.Center,
+                SubjectPalettes.all.chunked(7).forEach { paletteRow ->
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                   ) {
-                    Text("确定", color = Color.White, fontSize = 8.5.sp, fontWeight = FontWeight.Bold)
+                    paletteRow.forEach { p ->
+                      val sel = newSubPalette == p.key
+                      Box(
+                        modifier = Modifier
+                          .size(16.dp)
+                          .clip(CircleShape)
+                          .background(p.diagonalBrush())
+                          .border(if (sel) 1.5.dp else 0.dp, Color.White, CircleShape)
+                          .clickable { newSubPalette = p.key },
+                      )
+                    }
                   }
+                }
+                val confirmPalette = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor(newSubPalette)
+                Box(
+                  modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(confirmPalette.horizontalBrush(0.95f))
+                    .clickable {
+                      val added = onAddSubject(newSubShort, newSubFull, newSubPalette, "本班", "")
+                      if (added != null) {
+                        if (splitOddEven && pickingForEven) {
+                          evenSubId = added.id
+                        } else {
+                          primarySubId = added.id
+                        }
+                        newSubFull = ""
+                        newSubShort = ""
+                        showAddSubjectPanel = false
+                      }
+                    }
+                    .padding(vertical = 4.dp),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Text(
+                    text = "添加自定义科目",
+                    color = if (theme.isMonochrome) theme.onBrandFill else Color.White,
+                    fontSize = 8.5.sp,
+                    fontWeight = FontWeight.Bold,
+                  )
                 }
               }
             }
@@ -347,6 +357,36 @@ fun CourseEditorScreen(
                 repeat(4 - rowSubjects.size) {
                   Box(modifier = Modifier.weight(1f))
                 }
+              }
+            }
+            val pickedSubject = state.subjectById(currentPickedId)
+            if (pickedSubject != null && pickedSubject.id.startsWith("custom_") && state.subjects.size > 1) {
+              val delPalette = theme.paletteFor("coral")
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(8.dp))
+                  .background(if (theme.isMonochrome) theme.pillBgBrush else delPalette.subtleCardFill())
+                  .border(
+                    0.6.dp,
+                    if (theme.isMonochrome) theme.glassBorderBrush else delPalette.subtleBorderBrush(),
+                    RoundedCornerShape(8.dp),
+                  )
+                  .clickable {
+                    val fallbackId = state.subjects.firstOrNull { it.id != pickedSubject.id }?.id.orEmpty()
+                    onDeleteCustomSubject(pickedSubject.id)
+                    if (primarySubId == pickedSubject.id) primarySubId = fallbackId
+                    if (evenSubId == pickedSubject.id) evenSubId = fallbackId
+                  }
+                  .padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+              ) {
+                Text(
+                  text = "删除自定义科目「${pickedSubject.fullName}」",
+                  color = delPalette.softTextColor,
+                  fontSize = 8.5.sp,
+                  fontWeight = FontWeight.SemiBold,
+                )
               }
             }
           }
@@ -471,12 +511,17 @@ fun CourseEditorScreen(
         }
 
         // 清空本节按钮
+        val clearPalette = theme.paletteFor("coral")
         Box(
           modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(11.dp))
-            .background(SubjectPalettes.of("coral").subtleCardFill())
-            .border(0.7.dp, SubjectPalettes.of("coral").subtleBorderBrush(), RoundedCornerShape(11.dp))
+            .background(if (theme.isMonochrome) theme.pillBgBrush else clearPalette.subtleCardFill())
+            .border(
+              0.7.dp,
+              if (theme.isMonochrome) theme.glassBorderBrush else clearPalette.subtleBorderBrush(),
+              RoundedCornerShape(11.dp),
+            )
             .clickable {
               onSaveCell(null)
               onBack()
@@ -486,7 +531,7 @@ fun CourseEditorScreen(
         ) {
           Text(
             text = "设为无课 / 清空本节",
-            color = SubjectPalettes.of("coral").softTextColor,
+            color = clearPalette.softTextColor,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
           )
@@ -509,20 +554,21 @@ private fun WeekSlotTab(
   modifier: Modifier = Modifier,
   onClick: () -> Unit,
 ) {
-  val palette = SubjectPalettes.of(paletteKey)
+  val theme = LocalWatchTheme.current
+  val palette = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor(paletteKey)
   val shape = RoundedCornerShape(8.dp)
   Box(
     modifier = modifier
       .clip(shape)
-      .background(if (selected) palette.horizontalBrush(0.88f) else WatchColors.PillBgBrush)
-      .border(0.6.dp, Color.White.copy(alpha = if (selected) 0.3f else 0.1f), shape)
+      .background(if (selected) palette.horizontalBrush(0.92f) else WatchColors.PillBgBrush)
+      .border(0.6.dp, Color.White.copy(alpha = if (selected) 0.35f else 0.1f), shape)
       .clickable(onClick = onClick)
       .padding(horizontal = 6.dp, vertical = 4.dp),
     contentAlignment = Alignment.Center,
   ) {
     Text(
       text = label,
-      color = if (selected) Color.White else WatchColors.TextSecondary,
+      color = if (selected) theme.onBrandFill else WatchColors.TextSecondary,
       fontSize = 9.sp,
       fontWeight = FontWeight.Bold,
       maxLines = 1,

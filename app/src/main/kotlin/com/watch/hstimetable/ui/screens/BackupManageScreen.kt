@@ -1,5 +1,8 @@
 package com.watch.hstimetable.ui.screens
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -48,18 +52,51 @@ fun BackupManageScreen(
   onShowToast: (String) -> Unit,
   onBack: () -> Unit,
 ) {
+  val context = LocalContext.current
   @Suppress("DEPRECATION")
   val clipboard = LocalClipboardManager.current
   val scrollState = rememberScrollState()
+  val jsonBoxScrollState = rememberScrollState()
   val theme = LocalWatchTheme.current
   val slate = theme.paletteFor("slate")
   val primary = theme.brandPaletteSpec
   val gold = theme.paletteFor("gold")
   val jade = theme.paletteFor("jade")
   val amber = theme.paletteFor("amber")
+  val iris = theme.paletteFor("iris")
 
   var jsonInput by remember { mutableStateOf("") }
+  var confirmRestoreDemo by remember { mutableStateOf(false) }
   var confirmClear by remember { mutableStateOf(false) }
+
+  val exportFileLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/json"),
+  ) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    runCatching {
+      context.contentResolver.openOutputStream(uri)?.use { out ->
+        out.write(onExportJson().toByteArray(Charsets.UTF_8))
+      } ?: error("无法打开输出流")
+    }.onSuccess {
+      onShowToast("已导出 .json 备份文件")
+    }.onFailure {
+      onShowToast("文件导出失败，请改用剪贴板复制")
+    }
+  }
+
+  val importFileLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument(),
+  ) { uri ->
+    if (uri == null) return@rememberLauncherForActivityResult
+    runCatching {
+      context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        ?: error("无法读取文件")
+    }.onSuccess { content ->
+      onImportJson(content)
+    }.onFailure {
+      onShowToast("读取文件失败")
+    }
+  }
 
   GestureSubScreenContainer(
     title = "导入导出与重置",
@@ -92,18 +129,17 @@ fun BackupManageScreen(
               horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
               ActionBtn(
-                text = "导出到剪贴板",
+                text = "复制到剪贴板",
                 palette = primary,
                 modifier = Modifier.weight(1f),
                 onClick = {
                   val data = onExportJson()
                   clipboard.setText(AnnotatedString(data))
-                  jsonInput = data
                   onShowToast("已复制完整课表 JSON")
                 },
               )
               ActionBtn(
-                text = "读取剪贴板",
+                text = "从剪贴板导入",
                 palette = slate,
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -111,16 +147,66 @@ fun BackupManageScreen(
                   if (clip.isBlank()) {
                     onShowToast("剪贴板为空")
                   } else {
-                    jsonInput = clip
                     onImportJson(clip)
                   }
                 },
               )
             }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              ActionBtn(
+                text = "系统分享课表",
+                palette = iris,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                  val data = onExportJson()
+                  runCatching {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                      type = "text/plain"
+                      putExtra(Intent.EXTRA_SUBJECT, "拾光课表 JSON 备份")
+                      putExtra(Intent.EXTRA_TEXT, data)
+                    }
+                    val chooser = Intent.createChooser(shareIntent, "分享课表 JSON").apply {
+                      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(chooser)
+                  }.onFailure {
+                    clipboard.setText(AnnotatedString(data))
+                    onShowToast("本机不支持分享菜单，已改为复制剪贴板")
+                  }
+                },
+              )
+              ActionBtn(
+                text = "导出 .json 文件",
+                palette = jade,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                  runCatching {
+                    exportFileLauncher.launch("lumiclass-timetable.json")
+                  }.onFailure {
+                    onShowToast("本机无文件选择器，请使用剪贴板")
+                  }
+                },
+              )
+            }
+            ActionBtn(
+              text = "从本地 .json 文件导入",
+              palette = slate,
+              modifier = Modifier.fillMaxWidth(),
+              onClick = {
+                runCatching {
+                  importFileLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }.onFailure {
+                  onShowToast("本机无文件选择器，请使用剪贴板导入")
+                }
+              },
+            )
           }
         }
 
-        // 手动粘贴导入框
+        // 手动粘贴导入框（内置独立纵向滚动，避免大文本撑爆页面）
         TexturedGlassCard(modifier = Modifier.fillMaxWidth(), cornerRadius = 12.dp) {
           Column(
             modifier = Modifier
@@ -129,7 +215,7 @@ fun BackupManageScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             Text(
-              text = "JSON 文本导入框",
+              text = "JSON 文本手动导入框",
               color = WatchColors.TextSecondary,
               fontSize = 9.sp,
               fontWeight = FontWeight.SemiBold,
@@ -137,10 +223,11 @@ fun BackupManageScreen(
             Box(
               modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 46.dp, max = 72.dp)
+                .heightIn(min = 46.dp, max = 78.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(WatchColors.InputBg)
                 .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                .verticalScroll(jsonBoxScrollState)
                 .padding(6.dp),
             ) {
               if (jsonInput.isEmpty()) {
@@ -164,7 +251,9 @@ fun BackupManageScreen(
               modifier = Modifier.fillMaxWidth(),
               onClick = {
                 if (jsonInput.isNotBlank()) {
-                  onImportJson(jsonInput)
+                  if (onImportJson(jsonInput)) {
+                    jsonInput = ""
+                  }
                 } else {
                   onShowToast("请先粘贴 JSON 内容")
                 }
@@ -174,12 +263,18 @@ fun BackupManageScreen(
         }
 
         ActionBtn(
-          text = "恢复内置高中演示课表",
+          text = if (confirmRestoreDemo) "再次点击确认覆盖为演示课表" else "恢复内置高中演示课表",
           palette = amber,
           modifier = Modifier.fillMaxWidth(),
           onClick = {
-            onRestoreDemo()
-            onBack()
+            if (!confirmRestoreDemo) {
+              confirmRestoreDemo = true
+              confirmClear = false
+            } else {
+              confirmRestoreDemo = false
+              onRestoreDemo()
+              onBack()
+            }
           },
         )
 
@@ -190,6 +285,7 @@ fun BackupManageScreen(
           onClick = {
             if (!confirmClear) {
               confirmClear = true
+              confirmRestoreDemo = false
             } else {
               confirmClear = false
               onClearAll()

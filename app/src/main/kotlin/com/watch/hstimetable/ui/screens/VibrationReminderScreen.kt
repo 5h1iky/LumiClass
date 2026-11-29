@@ -1,5 +1,8 @@
 package com.watch.hstimetable.ui.screens
 
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,14 +18,25 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.watch.hstimetable.model.ReminderConfig
+import com.watch.hstimetable.reminder.ClassReminderScheduler
 import com.watch.hstimetable.ui.components.GestureSubScreenContainer
 import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
@@ -37,9 +51,23 @@ fun VibrationReminderScreen(
   onTestVibration: () -> Unit,
   onBack: () -> Unit,
 ) {
+  val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val scrollState = rememberScrollState()
   val theme = LocalWatchTheme.current
   val sage = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor("sage")
+  val warnPalette = theme.paletteFor("amber")
+
+  var canExactAlarm by remember { mutableStateOf(ClassReminderScheduler.canScheduleExactAlarms(context)) }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        canExactAlarm = ClassReminderScheduler.canScheduleExactAlarms(context)
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   GestureSubScreenContainer(
     title = "静音轻震提醒",
@@ -74,7 +102,7 @@ fun VibrationReminderScreen(
                 fontWeight = FontWeight.Bold,
               )
               Text(
-                text = "仅马达轻震提醒走班，绝不发声响铃",
+                text = "仅马达轻震提醒走班，绝不发声响铃，自动跳过双休日",
                 color = WatchColors.TextSecondary,
                 fontSize = 8.5.sp,
               )
@@ -84,6 +112,42 @@ fun VibrationReminderScreen(
               onCheckedChange = { onUpdate(config.copy(enabled = it)) },
               palette = sage,
             )
+          }
+        }
+
+        if (config.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !canExactAlarm) {
+          TexturedGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            cornerRadius = 12.dp,
+            accentPalette = warnPalette,
+            onClick = {
+              runCatching {
+                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                  data = "package:${context.packageName}".toUri()
+                  addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+              }
+            },
+          ) {
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 9.dp, vertical = 7.dp),
+              verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+              Text(
+                text = "建议授予「闹钟与提醒」精确权限 ›",
+                color = warnPalette.softTextColor,
+                fontSize = 9.8.sp,
+                fontWeight = FontWeight.Bold,
+              )
+              Text(
+                text = "Android 12+ 未授权时息屏省电可能产生几分钟延迟，点击可一键授权准时轻震。",
+                color = WatchColors.TextSecondary,
+                fontSize = 8.2.sp,
+              )
+            }
           }
         }
 

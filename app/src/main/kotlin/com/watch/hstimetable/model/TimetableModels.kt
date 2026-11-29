@@ -90,6 +90,12 @@ data class ReminderConfig(
   val doublePulse: Boolean = false,
 )
 
+data class CourseEditResult(
+  val state: TimetableState,
+  val syncedOtherCells: Int = 0,
+  val syncedMeta: Boolean = false,
+)
+
 @Serializable
 data class TimetableState(
   val schemaVersion: Int = 2,
@@ -121,40 +127,51 @@ data class TimetableState(
   }
 
   /**
-   * 保存单个课格；开启 [autoSyncSubjectMeta] 时自动将当前填写的教室与任课老师
-   * 同步到全周所有相同主科目的课格及学科默认值，但保留每节课各自的课堂备忘（noteTag）。
+   * 保存单个课格；开启 [autoSyncSubjectMeta] 时，仅当教室或任课老师相对编辑前发生实际变更，
+   * 才将对应变更字段同步到全周所有相同主科目的课格及学科默认值，避免仅修改备忘时误覆盖
+   * 实验室/走班等特殊教室，同时始终保留每节课各自的课堂备忘（noteTag）。
    */
-  fun applyCourseCellEdit(
+  fun applyCourseCellEditDetailed(
     dayOfWeek: Int,
     periodId: Int,
     cell: CourseCell?,
     syncSameSubject: Boolean = autoSyncSubjectMeta,
-  ): TimetableState {
+  ): CourseEditResult {
     val prevCell = schedule[dayOfWeek]?.get(periodId)
     val nextSchedule = schedule.mapValues { (_, dayMap) -> dayMap.toMutableMap() }.toMutableMap()
     val targetDay = nextSchedule[dayOfWeek] ?: mutableMapOf()
     if (cell == null) {
       targetDay.remove(periodId)
       if (targetDay.isEmpty()) nextSchedule.remove(dayOfWeek) else nextSchedule[dayOfWeek] = targetDay
-      return copy(schedule = nextSchedule)
+      return CourseEditResult(state = copy(schedule = nextSchedule))
     }
 
     targetDay[periodId] = cell
     nextSchedule[dayOfWeek] = targetDay
 
     if (!syncSameSubject) {
-      return copy(schedule = nextSchedule)
+      return CourseEditResult(state = copy(schedule = nextSchedule))
     }
 
     val targetSubId = cell.primarySubjectId
     val existingSubject = subjectById(targetSubId)
-    val syncRoom = cell.room.isNotBlank() ||
-      (prevCell != null && prevCell.primarySubjectId == targetSubId && prevCell.room.isNotBlank())
-    val syncTeacher = cell.teacher.isNotBlank() ||
-      (prevCell != null && prevCell.primarySubjectId == targetSubId && prevCell.teacher.isNotBlank())
+    val sameSubjectAsPrev = prevCell != null && prevCell.primarySubjectId == targetSubId
+    val baselineRoom = if (sameSubjectAsPrev) {
+      prevCell.room.ifBlank { existingSubject?.defaultRoom.orEmpty() }
+    } else {
+      existingSubject?.defaultRoom.orEmpty()
+    }
+    val baselineTeacher = if (sameSubjectAsPrev) {
+      prevCell.teacher.ifBlank { existingSubject?.defaultTeacher.orEmpty() }
+    } else {
+      existingSubject?.defaultTeacher.orEmpty()
+    }
+
+    val syncRoom = cell.room != baselineRoom
+    val syncTeacher = cell.teacher != baselineTeacher
 
     if (!syncRoom && !syncTeacher) {
-      return copy(schedule = nextSchedule)
+      return CourseEditResult(state = copy(schedule = nextSchedule))
     }
 
     val nextSubjects = if (existingSubject != null) {
@@ -168,22 +185,43 @@ data class TimetableState(
       }
     } else subjects
 
+    var syncedCount = 0
     nextSchedule.forEach { (dow, dayMap) ->
       dayMap.keys.toList().forEach { pid ->
         if (dow == dayOfWeek && pid == periodId) return@forEach
         val other = dayMap[pid] ?: return@forEach
         if (other.primarySubjectId == targetSubId) {
-          dayMap[pid] = other.copy(
+          val updatedOther = other.copy(
             room = if (syncRoom) cell.room else other.room,
             teacher = if (syncTeacher) cell.teacher else other.teacher,
           )
+          if (updatedOther != other) {
+            dayMap[pid] = updatedOther
+            syncedCount++
+          }
         }
       }
     }
 
-    return copy(
-      subjects = nextSubjects,
-      schedule = nextSchedule,
+    return CourseEditResult(
+      state = copy(
+        subjects = nextSubjects,
+        schedule = nextSchedule,
+      ),
+      syncedOtherCells = syncedCount,
+      syncedMeta = true,
     )
   }
+
+  fun applyCourseCellEdit(
+    dayOfWeek: Int,
+    periodId: Int,
+    cell: CourseCell?,
+    syncSameSubject: Boolean = autoSyncSubjectMeta,
+  ): TimetableState = applyCourseCellEditDetailed(
+    dayOfWeek = dayOfWeek,
+    periodId = periodId,
+    cell = cell,
+    syncSameSubject = syncSameSubject,
+  ).state
 }

@@ -28,8 +28,11 @@ import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +64,14 @@ fun GestureSubScreenContainer(
   rightAction: (@Composable RowScope.() -> Unit)? = null,
   content: @Composable BoxScope.() -> Unit,
 ) {
-  BackHandler(onBack = onBack)
+  var dismissed by remember { mutableStateOf(false) }
+  val triggerBackOnce: () -> Unit = {
+    if (!dismissed) {
+      dismissed = true
+      onBack()
+    }
+  }
+  BackHandler(onBack = triggerBackOnce)
 
   val density = LocalDensity.current
   val triggerThresholdPx = with(density) { 54.dp.toPx() }
@@ -75,6 +85,7 @@ fun GestureSubScreenContainer(
       .pointerInput(onBack) {
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false)
+          if (dismissed) return@awaitEachGesture
           var totalDx = 0f
           val dragStart = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
             if (over > 0f) {
@@ -82,9 +93,10 @@ fun GestureSubScreenContainer(
               totalDx = over
             }
           }
-          if (dragStart != null && totalDx > 0f) {
+          if (dragStart != null && totalDx > 0f && !dismissed) {
             scope.launch { offsetX.snapTo(totalDx) }
             val completed = horizontalDrag(dragStart.id) { change ->
+              if (dismissed) return@horizontalDrag
               val dx = change.positionChange().x
               if (dx != 0f) {
                 change.consume()
@@ -93,11 +105,8 @@ fun GestureSubScreenContainer(
               }
             }
             if (completed && offsetX.value >= triggerThresholdPx) {
-              scope.launch {
-                offsetX.animateTo(size.width.toFloat(), tween(140))
-                onBack()
-              }
-            } else {
+              triggerBackOnce()
+            } else if (!dismissed) {
               scope.launch { offsetX.animateTo(0f, tween(160)) }
             }
           }
@@ -127,7 +136,7 @@ fun GestureSubScreenContainer(
             .clip(backShape)
             .background(WatchColors.PillBgBrush)
             .border(0.8.dp, WatchColors.GlassBorderHigh, backShape)
-            .clickable(onClick = onBack)
+            .clickable(onClick = triggerBackOnce)
             .padding(horizontal = 8.dp),
           contentAlignment = Alignment.Center,
         ) {

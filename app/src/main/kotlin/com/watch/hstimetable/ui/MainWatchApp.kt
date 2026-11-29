@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -84,15 +85,17 @@ private val MAIN_TAB_TITLES = listOf("此刻", "今日", "全周", "设置")
 @Composable
 fun MainWatchApp(vm: MainViewModel = viewModel()) {
   val state by vm.state.collectAsStateWithLifecycle()
-  val nowMillis by vm.nowMillis.collectAsStateWithLifecycle()
+  val minuteEpoch by vm.minuteEpoch.collectAsStateWithLifecycle()
   val backStack by vm.backStack.collectAsStateWithLifecycle()
   val toastMessage by vm.toastMessage.collectAsStateWithLifecycle()
   val pendingAnnouncement by vm.pendingAnnouncement.collectAsStateWithLifecycle()
   val currentAnnouncement by vm.currentAnnouncement.collectAsStateWithLifecycle()
   val updateState by vm.updateState.collectAsStateWithLifecycle()
 
-  val snapshot = remember(state, nowMillis) {
-    TimetableStatusEngine.computeDashboard(state, nowMillis)
+  // 分钟级状态快照：非倒计时页面无需每秒重算或重组；秒级倒计时仅在活跃主卡内局部刷新
+  val minuteStartMillis = minuteEpoch * 60_000L
+  val snapshot = remember(state, minuteEpoch) {
+    TimetableStatusEngine.computeDashboard(state, minuteStartMillis)
   }
 
   WatchTimetableTheme(templateId = state.displayConfig.themeTemplateId) {
@@ -152,6 +155,8 @@ fun MainWatchApp(vm: MainViewModel = viewModel()) {
             PhoneMainShell(
               state = state,
               snapshot = snapshot,
+              minuteStartMillis = minuteStartMillis,
+              nowMillisFlow = vm.nowMillis,
               versionName = vm.currentVersionName,
               hasAnnouncement = currentAnnouncement != null,
               onOpenRoute = vm::openSubScreen,
@@ -162,33 +167,25 @@ fun MainWatchApp(vm: MainViewModel = viewModel()) {
             )
           }
 
-          // 手机端二级页面（以舒适的大屏逻辑密度渲染共用子页）
+          // 手机端二级页面（限制平板/折叠屏上限，且常驻 AnimatedContent 保留完整退场动效与点击隔离）
+          val baseSubDensity = (hostShortPx / 260f).coerceIn(
+            hostDensity.density,
+            hostDensity.density * 1.48f,
+          )
           val phoneSubDensity = Density(
-            density = (hostShortPx / 260f).coerceAtLeast(hostDensity.density) *
-              state.displayConfig.uiScale.coerceIn(0.85f, 1.15f),
+            density = baseSubDensity * state.displayConfig.uiScale.coerceIn(0.85f, 1.15f),
             fontScale = hostDensity.fontScale * state.displayConfig.fontScale.coerceIn(0.85f, 1.25f),
           )
           val topRoute = backStack.lastOrNull()
-          if (topRoute != null) {
-            Box(
-              modifier = Modifier
-                .fillMaxSize()
-                .background(LocalWatchTheme.current.bgTop)
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-            ) {
-              CompositionLocalProvider(LocalDensity provides phoneSubDensity) {
-                SubScreenOverlayHost(
-                  topRoute = topRoute,
-                  state = state,
-                  snapshot = snapshot,
-                  currentAnnouncement = currentAnnouncement,
-                  updateState = updateState,
-                  vm = vm,
-                )
-              }
-            }
-          }
+          SubScreenOverlayHost(
+            topRoute = topRoute,
+            state = state,
+            snapshot = snapshot,
+            currentAnnouncement = currentAnnouncement,
+            updateState = updateState,
+            vm = vm,
+            phoneContainerDensity = phoneSubDensity,
+          )
 
           // 手机端自绘未读公告弹窗（单实例，点击即记已读）
           val activeAnnounce = pendingAnnouncement
@@ -247,6 +244,8 @@ fun MainWatchApp(vm: MainViewModel = viewModel()) {
                   when (page) {
                     0 -> NowDashboardPage(
                       snapshot = snapshot,
+                      minuteStartMillis = minuteStartMillis,
+                      nowMillisFlow = vm.nowMillis,
                       onOpenEditor = { dow, pid -> vm.openSubScreen(SubScreenRoute.CourseEditor(dow, pid)) },
                       onJumpToDaily = { scope.launch { pagerState.animateScrollToPage(1) } },
                       onOpenExamSettings = { vm.openSubScreen(SubScreenRoute.ExamCountdown) },
@@ -318,7 +317,9 @@ private fun SubScreenOverlayHost(
   currentAnnouncement: com.watch.hstimetable.net.AnnounceService.Announcement?,
   updateState: UpdateCheckUiState,
   vm: MainViewModel,
+  phoneContainerDensity: Density? = null,
 ) {
+  val theme = LocalWatchTheme.current
   AnimatedContent(
     targetState = topRoute,
     transitionSpec = {
@@ -332,85 +333,112 @@ private fun SubScreenOverlayHost(
     },
     label = "subScreenStack",
   ) { route ->
-    when (route) {
-      null -> Unit
-      is SubScreenRoute.ThemeSettings -> ThemeSettingsScreen(
-        config = state.displayConfig,
-        onSelectTheme = vm::selectThemeTemplate,
-        onSelectLayoutMode = vm::selectLayoutMode,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.ScaleSettings -> ScaleSettingsScreen(
-        config = state.displayConfig,
-        onUpdateConfig = vm::updateDisplayConfig,
-        onResetDefault = vm::resetDisplayScaleToDefault,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.CourseEditor -> CourseEditorScreen(
-        state = state,
-        dayOfWeek = route.dayOfWeek,
-        periodId = route.periodId,
-        onSaveCell = { cell -> vm.setCourseCell(route.dayOfWeek, route.periodId, cell) },
-        onAddSubject = vm::addCustomSubject,
-        onToggleAutoSyncSubjectMeta = vm::setAutoSyncSubjectMeta,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.TempSwap -> TempSwapScreen(
-        snapshot = snapshot,
-        onSelectDay = vm::setTempSwap,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.PeriodSchedule -> PeriodScheduleScreen(
-        state = state,
-        onUpdatePeriod = vm::updatePeriod,
-        onAddPeriod = vm::addPeriod,
-        onRemovePeriod = vm::removePeriod,
-        onApplyPreset = vm::applyPeriodPreset,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.SemesterSettings -> SemesterSettingsScreen(
-        weekDaysCount = state.weekDaysCount,
-        enableOddEvenWeek = state.enableOddEvenWeek,
-        snapshot = snapshot,
-        onSetWeekNumber = vm::setCurrentWeekNumber,
-        onSetWeekDaysCount = vm::setWeekDaysCount,
-        onSetEnableOddEven = vm::setEnableOddEvenWeek,
-        onApplyGradePreset = vm::applyGradeQuickPreset,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.ExamCountdown -> ExamCountdownScreen(
-        config = state.examConfig,
-        todayEpochDay = snapshot.clock.epochDay,
-        onUpdate = vm::updateExamConfig,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.VibrationReminder -> VibrationReminderScreen(
-        config = state.reminderConfig,
-        onUpdate = vm::updateReminderConfig,
-        onTestVibration = vm::testVibration,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.BackupManage -> BackupManageScreen(
-        onExportJson = vm::exportJson,
-        onImportJson = vm::importJson,
-        onRestoreDemo = vm::restoreDemoSchedule,
-        onClearAll = vm::clearAllSchedule,
-        onShowToast = vm::showToast,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.UpdateCheck -> UpdateCheckScreen(
-        currentVersion = vm.currentVersionName,
-        announcement = currentAnnouncement,
-        updateState = updateState,
-        onCheckNow = vm::checkUpdatesAndAnnouncement,
-        onShowToast = vm::showToast,
-        onBack = vm::popSubScreen,
-      )
-      is SubScreenRoute.AboutAuthor -> AboutAuthorScreen(
-        versionName = vm.currentVersionName,
-        onShowToast = vm::showToast,
-        onBack = vm::popSubScreen,
-      )
+    if (route == null) {
+      Unit
+    } else {
+      val renderContent: @Composable () -> Unit = {
+        when (route) {
+          is SubScreenRoute.ThemeSettings -> ThemeSettingsScreen(
+            config = state.displayConfig,
+            onSelectTheme = vm::selectThemeTemplate,
+            onSelectLayoutMode = vm::selectLayoutMode,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.ScaleSettings -> ScaleSettingsScreen(
+            config = state.displayConfig,
+            onUpdateConfig = vm::updateDisplayConfig,
+            onResetDefault = vm::resetDisplayScaleToDefault,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.CourseEditor -> CourseEditorScreen(
+            state = state,
+            dayOfWeek = route.dayOfWeek,
+            periodId = route.periodId,
+            onSaveCell = { cell -> vm.setCourseCell(route.dayOfWeek, route.periodId, cell) },
+            onAddSubject = vm::addCustomSubject,
+            onDeleteCustomSubject = vm::deleteCustomSubject,
+            onToggleAutoSyncSubjectMeta = vm::setAutoSyncSubjectMeta,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.TempSwap -> TempSwapScreen(
+            snapshot = snapshot,
+            onSelectDay = vm::setTempSwap,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.PeriodSchedule -> PeriodScheduleScreen(
+            state = state,
+            onUpdatePeriod = vm::updatePeriod,
+            onAddPeriod = vm::addPeriod,
+            onRemovePeriod = vm::removePeriod,
+            onApplyPreset = vm::applyPeriodPreset,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.SemesterSettings -> SemesterSettingsScreen(
+            weekDaysCount = state.weekDaysCount,
+            enableOddEvenWeek = state.enableOddEvenWeek,
+            snapshot = snapshot,
+            onSetWeekNumber = vm::setCurrentWeekNumber,
+            onSetWeekDaysCount = vm::setWeekDaysCount,
+            onSetEnableOddEven = vm::setEnableOddEvenWeek,
+            onApplyGradePreset = vm::applyGradeQuickPreset,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.ExamCountdown -> ExamCountdownScreen(
+            config = state.examConfig,
+            todayEpochDay = snapshot.clock.epochDay,
+            onUpdate = vm::updateExamConfig,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.VibrationReminder -> VibrationReminderScreen(
+            config = state.reminderConfig,
+            onUpdate = vm::updateReminderConfig,
+            onTestVibration = vm::testVibration,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.BackupManage -> BackupManageScreen(
+            onExportJson = vm::exportJson,
+            onImportJson = vm::importJson,
+            onRestoreDemo = vm::restoreDemoSchedule,
+            onClearAll = vm::clearAllSchedule,
+            onShowToast = vm::showToast,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.UpdateCheck -> UpdateCheckScreen(
+            currentVersion = vm.currentVersionName,
+            announcement = currentAnnouncement,
+            updateState = updateState,
+            onCheckNow = vm::checkUpdatesAndAnnouncement,
+            onShowToast = vm::showToast,
+            onBack = vm::popSubScreen,
+          )
+          is SubScreenRoute.AboutAuthor -> AboutAuthorScreen(
+            versionName = vm.currentVersionName,
+            onShowToast = vm::showToast,
+            onBack = vm::popSubScreen,
+          )
+        }
+      }
+
+      if (phoneContainerDensity != null) {
+        Box(
+          modifier = Modifier
+            .fillMaxSize()
+            .background(theme.bgTop)
+            .clickable(
+              interactionSource = remember { MutableInteractionSource() },
+              indication = null,
+              onClick = {},
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        ) {
+          CompositionLocalProvider(LocalDensity provides phoneContainerDensity) {
+            renderContent()
+          }
+        }
+      } else {
+        renderContent()
+      }
     }
   }
 }

@@ -47,18 +47,21 @@ data class WatchThemeSpec(
 ) {
   fun paletteFor(key: String?): SubjectPalette = paletteResolver(key)
 
-  val pillBgBrush: Brush
-    get() = Brush.linearGradient(listOf(pillTop, pillBottom))
+  val pillBgBrush: Brush by lazy {
+    Brush.linearGradient(listOf(pillTop, pillBottom))
+  }
 
-  val glassCardBrush: Brush
-    get() = Brush.linearGradient(
+  val glassCardBrush: Brush by lazy {
+    Brush.linearGradient(
       colors = listOf(cardTop, cardBottom),
       start = Offset.Zero,
       end = Offset(260f, 260f),
     )
+  }
 
-  val glassBorderBrush: Brush
-    get() = Brush.linearGradient(listOf(cardBorderHigh, cardBorderLow))
+  val glassBorderBrush: Brush by lazy {
+    Brush.linearGradient(listOf(cardBorderHigh, cardBorderLow))
+  }
 }
 
 object ThemeTemplateRegistry {

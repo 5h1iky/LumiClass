@@ -28,12 +28,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.watch.hstimetable.domain.DefaultHighSchoolPresets
+import com.watch.hstimetable.domain.PeriodScheduleHelper
 import com.watch.hstimetable.domain.WatchTimeUtils
 import com.watch.hstimetable.model.DaySection
 import com.watch.hstimetable.model.PeriodSlot
 import com.watch.hstimetable.model.TimetableState
 import com.watch.hstimetable.ui.components.GestureSubScreenContainer
-import com.watch.hstimetable.ui.theme.SubjectPalettes
+import com.watch.hstimetable.ui.theme.LocalWatchTheme
 import com.watch.hstimetable.ui.theme.TexturedGlassCard
 import com.watch.hstimetable.ui.theme.WatchColors
 import com.watch.hstimetable.ui.theme.WatchSlimScrollbar
@@ -49,7 +50,9 @@ fun PeriodScheduleScreen(
   onBack: () -> Unit,
 ) {
   val scrollState = rememberScrollState()
-  val jade = SubjectPalettes.of("jade")
+  val theme = LocalWatchTheme.current
+  val jade = if (theme.isMonochrome) theme.brandPaletteSpec else theme.paletteFor("jade")
+  val dangerPalette = theme.paletteFor("coral")
   var cascadeFollowing by remember { mutableStateOf(true) }
   var editingPeriodId by remember { mutableIntStateOf(state.periods.firstOrNull()?.id ?: -1) }
 
@@ -132,7 +135,7 @@ fun PeriodScheduleScreen(
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Text(
-                  text = "${slot.label} · ${slot.section.displayName}",
+                  text = PeriodScheduleHelper.formatSlotTitle(slot),
                   color = WatchColors.TextPrimary,
                   fontSize = 10.5.sp,
                   fontWeight = FontWeight.Bold,
@@ -164,14 +167,19 @@ fun PeriodScheduleScreen(
                   modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(SubjectPalettes.of("coral").subtleCardFill())
+                    .background(if (theme.isMonochrome) theme.pillBgBrush else dangerPalette.subtleCardFill())
+                    .border(
+                      0.6.dp,
+                      if (theme.isMonochrome) theme.glassBorderBrush else dangerPalette.subtleBorderBrush(),
+                      RoundedCornerShape(8.dp),
+                    )
                     .clickable { onRemovePeriod(slot.id) }
                     .padding(vertical = 4.dp),
                   contentAlignment = Alignment.Center,
                 ) {
                   Text(
                     text = "删除此节次",
-                    color = SubjectPalettes.of("coral").softTextColor,
+                    color = dangerPalette.softTextColor,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                   )
@@ -204,8 +212,12 @@ fun PeriodScheduleScreen(
                   modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(jade.subtleCardFill())
-                    .border(0.6.dp, jade.subtleBorderBrush(), RoundedCornerShape(8.dp))
+                    .background(if (theme.isMonochrome) theme.pillBgBrush else jade.subtleCardFill())
+                    .border(
+                      0.6.dp,
+                      if (theme.isMonochrome) theme.glassBorderBrush else jade.subtleBorderBrush(),
+                      RoundedCornerShape(8.dp),
+                    )
                     .clickable { onAddPeriod(sec) }
                     .padding(vertical = 5.dp),
                   contentAlignment = Alignment.Center,
